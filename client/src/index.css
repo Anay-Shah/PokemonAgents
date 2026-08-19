@@ -1,0 +1,52 @@
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+:root {
+  --frlg-blue: #2f6bb0;
+  --frlg-blue-light: #5aa0e0;
+  --frlg-box: #f8f8f8;
+  --frlg-box-shadow: #6a7a86;
+  --frlg-text: #40484f;
+  --frlg-red: #e2584a;
+  --frlg-teal: #4ec9a6;
+  --frlg-yellow: #f8d24a;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #10151c;
+}
+
+body {
+  font-family: 'Press Start 2P', 'Courier New', monospace;
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+}
+
+.app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+
+.labscene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.DS_Store
+
+# Downloaded sprites are Nintendo/Game Freak/Creatures IP. They are fetched
+# locally by scripts/fetch-sprites.mjs and never committed.
+client/public/assets/pokemon/
+client/public/assets/overworld/
+client/public/assets/walkers/

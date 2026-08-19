@@ -1,0 +1,484 @@
+/* FireRed/LeafGreen menu styling for the React layer that sits on the canvas. */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-size: 9px;
+  line-height: 1.7;
+  color: var(--frlg-text);
+  text-transform: uppercase;
+}
+
+.overlay > * {
+  position: absolute;
+}
+
+/* The layered inset borders approximate the game's white-on-blue menu frame. */
+.frlg-box {
+  background: var(--frlg-box);
+  border: 2px solid #1d3550;
+  border-radius: 7px;
+  box-shadow:
+    inset 0 0 0 2px #f8f8f8,
+    inset 0 0 0 4px var(--frlg-blue-light),
+    inset 0 0 0 6px #f8f8f8,
+    0 3px 0 rgba(10, 18, 26, 0.45);
+  padding: 10px 12px;
+  pointer-events: auto;
+}
+
+/* ---------------- top bar ---------------- */
+
+.overlay__topbar {
+  top: 12px;
+  left: 12px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.overlay__title {
+  color: var(--frlg-blue);
+}
+
+.overlay__status--on {
+  color: #2f9c7e;
+}
+.overlay__status--off {
+  color: var(--frlg-red);
+}
+
+/* ---------------- party ---------------- */
+
+.party {
+  top: 58px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 236px;
+}
+
+.party__slot {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  font: inherit;
+  text-transform: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.party__slot.is-selected {
+  box-shadow:
+    inset 0 0 0 2px #f8f8f8,
+    inset 0 0 0 4px var(--frlg-yellow),
+    inset 0 0 0 6px #f8f8f8,
+    0 3px 0 rgba(10, 18, 26, 0.45);
+}
+
+/* The primary session gets a gold frame, matching its CHAMPION sprite. */
+.party__slot.is-primary .party__name > span:first-child {
+  color: #c98f0f;
+}
+
+.party__slot.is-celebrating {
+  animation: celebrate 0.5s steps(2, end) 6;
+}
+
+@keyframes celebrate {
+  0%,
+  100% {
+    background: var(--frlg-box);
+  }
+  50% {
+    background: #fff4cc;
+  }
+}
+
+/* Holds the whole party, wrapping to a 3x2 grid. */
+.party__mon {
+  width: 66px;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 1px;
+}
+
+.party__sprite {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+}
+
+/* A full party of six, so they tile small in a 3x2 grid. */
+.party__mon > .party__sprite {
+  width: 21px;
+  height: 21px;
+}
+
+/* Sleeping party members fade back so the working ones stand out. */
+.party__sprite.is-asleep {
+  opacity: 0.38;
+  filter: grayscale(0.7);
+}
+
+/* Shown instead of a sprite when the trainer has nothing sent out. */
+.party__ball {
+  font-size: 14px;
+  color: #c2ccd0;
+}
+
+.party__project {
+  font-size: 6px;
+  color: var(--frlg-blue);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+}
+
+.party__badges {
+  font-size: 7px;
+  color: var(--frlg-yellow);
+  letter-spacing: 1px;
+  text-shadow: 0 0 1px #b8860f;
+}
+
+.party__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.party__name {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 8px;
+}
+
+.party__level {
+  color: var(--frlg-blue);
+}
+
+.party__activity {
+  font-size: 7px;
+  color: #7d8a92;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.party__empty {
+  font-size: 8px;
+  line-height: 2;
+  color: #7d8a92;
+}
+
+.expbar {
+  height: 6px;
+  margin: 3px 0;
+  background: #cdd6d9;
+  border: 1px solid #1d3550;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.expbar__fill {
+  height: 100%;
+  background: linear-gradient(#7fe0ff, var(--frlg-blue-light));
+  transition: width 0.4s ease;
+}
+
+/* ---------------- activity feed ---------------- */
+
+.feed {
+  top: 12px;
+  right: 12px;
+  width: 300px;
+}
+
+.feed__title {
+  color: var(--frlg-blue);
+  margin-bottom: 6px;
+  font-size: 8px;
+}
+
+.feed__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 7px;
+  line-height: 1.9;
+}
+
+.feed__item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed__item--quiet {
+  color: #9aa6ac;
+}
+
+.feed__trainer {
+  color: #8a6a2a;
+}
+.feed__mon {
+  color: var(--frlg-red);
+}
+.feed__tool {
+  color: var(--frlg-blue);
+}
+.feed__target {
+  color: #2f9c7e;
+  text-transform: none;
+}
+
+/* ---------------- dex panel ---------------- */
+
+.dex {
+  bottom: 12px;
+  left: 12px;
+  width: 268px;
+}
+
+.dex__close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--frlg-red);
+  cursor: pointer;
+}
+
+.dex__head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.dex__sprite {
+  width: 52px;
+  height: 52px;
+  image-rendering: pixelated;
+}
+
+.dex__sprite--empty {
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  color: #c2ccd0;
+}
+
+/* Everything this trainer has on the field right now. */
+.dex__team {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+
+.dex__teamMember {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 7px;
+}
+
+.dex__teamMember img {
+  width: 22px;
+  height: 22px;
+  image-rendering: pixelated;
+  flex: none;
+}
+
+.dex__teamMember em {
+  font-style: normal;
+  color: #7d8a92;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dex__teamMember.is-asleep img {
+  opacity: 0.38;
+  filter: grayscale(0.7);
+}
+
+.dex__teamMember.is-asleep {
+  color: #9aa6ac;
+}
+
+.dex__badges {
+  display: flex;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+
+.dex__badge {
+  font-size: 10px;
+  color: #d4dade;
+}
+
+.dex__badge.is-earned {
+  color: var(--frlg-yellow);
+  text-shadow: 0 0 2px #b8860f;
+}
+
+.dex__no {
+  font-size: 7px;
+  color: #7d8a92;
+}
+.dex__name {
+  font-size: 10px;
+  color: var(--frlg-blue);
+}
+.dex__level {
+  font-size: 7px;
+}
+
+.dex__stats {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 7px;
+}
+
+.dex__stats dt {
+  color: #7d8a92;
+}
+
+.dex__stats dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+}
+
+.dex__target {
+  margin-top: 7px;
+  font-size: 7px;
+  color: #7d8a92;
+}
+.dex__target span {
+  color: #2f9c7e;
+  text-transform: none;
+}
+
+.dex__recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.dex__chip {
+  font-size: 6px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: var(--frlg-blue);
+  color: #f8f8f8;
+}
+
+/* ---------------- minimap ---------------- */
+
+.minimap {
+  right: 12px;
+  bottom: 60px;
+  padding: 8px;
+  line-height: 0;
+}
+
+.minimap canvas {
+  image-rendering: pixelated;
+  display: block;
+}
+
+/* ---------------- textbox ---------------- */
+
+.textbox {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 48px));
+  min-height: 96px;
+  padding: 14px 18px 18px;
+  cursor: pointer;
+  z-index: 5;
+}
+
+.textbox__speaker {
+  color: var(--frlg-blue);
+  font-size: 9px;
+  margin-bottom: 7px;
+}
+
+.textbox__line {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.9;
+  text-transform: none;
+  min-height: 2.6em;
+}
+
+.textbox__arrow {
+  position: absolute;
+  right: 16px;
+  bottom: 10px;
+  color: var(--frlg-blue);
+  animation: bob 0.7s steps(2, end) infinite;
+}
+
+@keyframes bob {
+  0%,
+  50% {
+    transform: translateY(0);
+  }
+  51%,
+  100% {
+    transform: translateY(3px);
+  }
+}
+
+/* ---------------- prompts ---------------- */
+
+.prompt {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  font-size: 8px;
+  padding: 8px 14px;
+}
+
+.prompt b {
+  color: var(--frlg-red);
+}
+
+.overlay__help {
+  right: 12px;
+  bottom: 12px;
+  font-size: 6px;
+  padding: 7px 10px;
+  color: #7d8a92;
+}
+
+@media (max-width: 1180px) {
+  .feed,
+  .minimap {
+    display: none;
+  }
+}
