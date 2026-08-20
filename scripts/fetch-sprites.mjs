@@ -62,6 +62,12 @@ const OVERWORLD = [
   'poke_maniac',
   'picnicker',
   'camper',
+  // Ecruteak's residents.
+  'agatha',
+  'mr_fuji',
+  'channeler',
+  'clerk',
+  'nurse',
 ];
 
 async function downloadTo(dir, name, bases) {

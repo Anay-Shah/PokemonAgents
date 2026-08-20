@@ -9,8 +9,26 @@ import { getSheet, type Sheet } from './overworldSprites.js';
  * `scripts/fetch-sprites.mjs`; see the README on why they are gitignored.
  */
 
-/** The lab's permanent residents. */
-export type CastId = 'oak' | 'daisy' | 'aide' | 'player';
+/**
+ * Every named face a map can post somewhere.
+ *
+ * The lab needs four; Ecruteak needs people who belong to a town rather than to
+ * a laboratory, so the roles it wants - a leader, two orders of tower clergy, a
+ * shopkeeper, a nurse - are drawn from FireRed's own sheets rather than
+ * recoloured out of the lab staff. Johto's actual cast was never drawn in GBA
+ * style, so each one is the closest FireRed equivalent by *role*: the game has
+ * a ghost specialist, a tower elder and spirit mediums already.
+ */
+export type CastId =
+  | 'oak'
+  | 'daisy'
+  | 'aide'
+  | 'player'
+  | 'leader'
+  | 'elder'
+  | 'medium'
+  | 'clerk'
+  | 'nurse';
 
 const CAST_SHEETS: Record<CastId, string> = {
   // FireRed's player character is Red; we call him Ash.
@@ -20,6 +38,19 @@ const CAST_SHEETS: Record<CastId, string> = {
   // the CHAMPION trainer.
   daisy: 'daisy',
   aide: 'scientist',
+
+  // Ecruteak's Gym is a ghost gym, and Agatha is the only ghost specialist
+  // FireRed ever drew - the right leader for this building even though the
+  // building is Morty's.
+  leader: 'agatha',
+  // Mr. Fuji keeps the Pokemon Tower in Lavender: robed, elderly, and already
+  // the game's idea of a man who looks after a tower. He gets the Bell Tower.
+  elder: 'mr_fuji',
+  // The channelers haunt that same tower in their own way. A different order
+  // entirely, which is what puts them at the Burned Tower rather than the Bell.
+  medium: 'channeler',
+  clerk: 'clerk',
+  nurse: 'nurse',
 };
 
 /**
