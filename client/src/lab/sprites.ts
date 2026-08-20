@@ -10,10 +10,30 @@ import * as THREE from 'three';
  */
 
 const VERT = /* glsl */ `
+  uniform float uBow;
+  uniform float uPush;
   varying vec2 vUv;
+
   void main() {
     vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+
+    // In view space +Z points at the camera, so this lifts the sprite off
+    // whatever it is standing against.
+    //
+    // A billboard is far wider than the tile it stands on - a Pokemon quad is
+    // 2.5 units across on a 1 unit tile - and it also leans back to meet the
+    // camera's elevation. Both push parts of the quad into the furniture
+    // beside and behind it, which is what made a Pokemon look half-buried in a
+    // bookcase. No amount of moving the sprite along the floor can fix that:
+    // the geometry genuinely intersects.
+    //
+    // uPush repays the backward lean for the sprite as a whole; uBow curves the
+    // left and right edges forward so they clear the neighbouring tiles while
+    // the centre stays planted where the character actually is.
+    mv.z += uPush + uBow * abs(uv.x - 0.5) * 2.0;
+
+    gl_Position = projectionMatrix * mv;
   }
 `;
 
@@ -49,6 +69,18 @@ const FRAG = /* glsl */ `
  * trace of perspective while removing nearly all the squashing.
  */
 const TILT_TOWARD_CAMERA = 0.88;
+
+/**
+ * How much of the sprite's backward lean is paid back by pushing it toward the
+ * camera, and how far its edges bow forward, as a fraction of its half-width.
+ *
+ * Both exist to stop the quad intersecting the furniture the character is
+ * standing at. Larger values clear more furniture but start letting a sprite
+ * show through something genuinely in front of it, so they are tuned to just
+ * over what the tallest station furniture needs.
+ */
+const PUSH_FRACTION = 0.55;
+const BOW_FRACTION = 1.0;
 
 let blobTexture: THREE.CanvasTexture | null = null;
 
@@ -117,6 +149,8 @@ export class Billboard {
         uFrameOffset: { value: 0 },
         uFrameScale: { value: 1 },
         uFlip: { value: 0 },
+        uBow: { value: width * 0.5 * BOW_FRACTION },
+        uPush: { value: 0 },
       },
     });
 
@@ -244,7 +278,16 @@ export class Billboard {
     const elevation = Math.atan2(camera.position.y - this.baseY, horizontal);
     // Negative tips the sprite's top away from the camera, which is what turns
     // its face toward a viewer positioned above it.
-    this.pitchNode.rotation.x = -elevation * TILT_TOWARD_CAMERA;
+    const pitch = elevation * TILT_TOWARD_CAMERA;
+    this.pitchNode.rotation.x = -pitch;
+
+    // That lean puts the sprite's head this far behind its feet, straight into
+    // anything standing behind it. Push the quad back toward the camera by a
+    // fraction of it so the intersection is shared out rather than all at the
+    // top, and scale with the current tilt so a top-down view - where there is
+    // no lean at all - gets no push either.
+    this.material.uniforms.uPush.value =
+      this.baseY * 2 * Math.sin(pitch) * PUSH_FRACTION * this.scale;
   }
 
   dispose(): void {
@@ -355,6 +398,47 @@ export function getSleepTexture(): THREE.CanvasTexture {
   if (sleepTexture) return sleepTexture;
   sleepTexture = gridTexture(SLEEP, SLEEP_COLORS);
   return sleepTexture;
+}
+
+/**
+ * The "?" bubble shown over a Pokemon whose last tool call came back an error.
+ *
+ * Deliberately a different shape and colour from the red "!" alert: that one
+ * means the trainer needs you, this one means the work itself went wrong.
+ */
+// prettier-ignore
+const CONFUSION: string[] = [
+  '................',
+  '..KKKKKKKKKKKK..',
+  '.KWWWWWWWWWWWWK.',
+  '.KWWWWPPPPWWWWK.',
+  '.KWWWPPWWPPWWWK.',
+  '.KWWWPPWWPPWWWK.',
+  '.KWWWWWWWPPWWWK.',
+  '.KWWWWWWPPWWWWK.',
+  '.KWWWWWPPWWWWWK.',
+  '.KWWWWWPPWWWWWK.',
+  '.KWWWWWWWWWWWWK.',
+  '.KWWWWWPPWWWWWK.',
+  '.KWWWWWPPWWWWWK.',
+  '..KKKKKKKKKKKK..',
+  '.....KKWWKK.....',
+  '.......KK.......',
+];
+
+const CONFUSION_COLORS: Record<string, string | null> = {
+  '.': null,
+  K: '#2a2a35',
+  W: '#f8f8f8',
+  P: '#8a5fd8',
+};
+
+let confusionTexture: THREE.CanvasTexture | null = null;
+
+export function getConfusionTexture(): THREE.CanvasTexture {
+  if (confusionTexture) return confusionTexture;
+  confusionTexture = gridTexture(CONFUSION, CONFUSION_COLORS);
+  return confusionTexture;
 }
 
 let alertTexture: THREE.CanvasTexture | null = null;

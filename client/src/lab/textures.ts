@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import type { TileKind } from './labMap.js';
+import type { TileKind, TileMaterialSet } from './maps/types.js';
 
 /**
- * Every surface in the lab is a 16x16 pixel-art tile drawn here at runtime.
+ * Every surface in Oak's lab is a 16x16 pixel-art tile drawn here at runtime.
  *
  * Authoring them as character grids keeps them readable and editable, keeps the
  * repo free of ripped ROM assets, and guarantees the exact palette discipline
  * that makes the low-resolution render pass read as GBA-era art.
+ *
+ * The grid-to-texture machinery is exported: every map draws its tiles this
+ * way, each against its own palette.
  */
 
 /** Palette lifted from the FireRed/LeafGreen lab interior. */
@@ -42,11 +45,11 @@ const PALETTE: Record<string, string> = {
   Z: '#3f7fa8', // tank water
 };
 
-type Grid = string[];
+export type Grid = string[];
 
 const SIZE = 16;
 
-function gridToCanvas(grid: Grid): HTMLCanvasElement {
+function gridToCanvas(grid: Grid, palette: Record<string, string>): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -57,15 +60,20 @@ function gridToCanvas(grid: Grid): HTMLCanvasElement {
     const row = grid[y] ?? grid[grid.length - 1];
     for (let x = 0; x < SIZE; x++) {
       const ch = row[x] ?? row[row.length - 1];
-      ctx.fillStyle = PALETTE[ch] ?? '#ff00ff';
+      // Magenta on purpose: an unmapped character should be impossible to miss.
+      ctx.fillStyle = palette[ch] ?? '#ff00ff';
       ctx.fillRect(x, y, 1, 1);
     }
   }
   return canvas;
 }
 
-function makeTexture(grid: Grid): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(gridToCanvas(grid));
+/** A 16x16 character grid, drawn against a palette, as a crisp GBA-era tile. */
+export function makeTileTexture(
+  grid: Grid,
+  palette: Record<string, string>,
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(gridToCanvas(grid, palette));
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -450,16 +458,14 @@ const PARTITION: Grid = [
 /* Registry                                                            */
 /* ------------------------------------------------------------------ */
 
-export interface TileMaterialSet {
-  side: THREE.CanvasTexture;
-  top: THREE.CanvasTexture;
-}
-
 let cache: Partial<Record<TileKind, TileMaterialSet>> | null = null;
 
 /** Built lazily: `document` only exists in the browser. */
-export function getTileTextures(): Record<TileKind, TileMaterialSet> {
-  if (cache) return cache as Record<TileKind, TileMaterialSet>;
+export function getLabTileTextures(): Partial<Record<TileKind, TileMaterialSet>> {
+  if (cache) return cache;
+
+  const makeTexture = (grid: Grid): THREE.CanvasTexture =>
+    makeTileTexture(grid, PALETTE);
 
   const floor = makeTexture(FLOOR);
   const mat = makeTexture(MAT);
@@ -498,5 +504,5 @@ export function getTileTextures(): Record<TileKind, TileMaterialSet> {
     tank: { side: tank, top: tank },
   };
 
-  return cache as Record<TileKind, TileMaterialSet>;
+  return cache;
 }
