@@ -19,6 +19,57 @@ Feature ideas discussed and worth building. Organized by category.
 - **Different maps** — Pokemon Center for idle sessions, cave map for heavy bash work.
   `labMap.ts` is ASCII-authored so swapping is low-cost
 
+### Camera & Perspective
+- **Perspective modes (F5)** — ✅ **SHIPPED.** Cycles the camera the way Minecraft does,
+  so the city can be watched from inside it as well as from above. Four modes, one cycle
+  key plus direct picks. Lives in `LabRenderer.updateFollowCamera`, with the mode itself
+  on `live.viewMode` so the overlay can flash its name:
+
+  | Key | Mode | What it is |
+  |---|---|---|
+  | `1` | First person | Camera at the trainer's eye line, looking along their facing. The player billboard is hidden; drag and `Q`/`E` steer the look, and `WASD` is relative to it. |
+  | `2` | Third person (behind) | Over-the-shoulder chase camera a few tiles back. The "playing it" view. |
+  | `3` | Third person (front) | The same rig swung 180°, looking back at the trainer's face — the one you flip to for a screenshot. |
+  | `4` | Free orbit | Today's camera: orbits the middle of the map, `F` toggles whether it tracks the trainer. |
+  | `F5` | Cycle | Steps orbit → behind → front → first and wraps, exactly like Minecraft's F5. |
+
+  How it ended up working:
+  - Movement input was already camera-relative (`updatePlayer` rotates `WASD` by
+    `camRig.yaw`), so the follow modes needed no input changes — only camera placement.
+  - The front view swings the arm 180°, and **every** billboard on the map picks its
+    frame from a half-turned yaw (`frameYaw()`), or the whole town would show its back
+    to a camera pointed at its face.
+  - First person hides `this.player.group`, or the billboard fills the screen.
+  - The close modes keep their own arm length (`camRig.follow`, 2.6–12) separate from the
+    orbit's, and the wheel drives whichever is in use.
+  - The follow modes read the trainer's drawn position directly rather than the orbit's
+    eased target: at this range any easing reads as the camera lagging the sprite.
+
+  #### ⚠️ Known issue: the camera clips through geometry
+
+  **The close modes have no collision.** Walk under the Bell Tower's eaves, into the
+  Burned Tower's yard, or up against any building's north face and the camera arm passes
+  straight through the roof, the wall or a tree — you end up looking at the inside of a
+  box, or at the ground through a floor. First person is mostly fine (the eye is inside
+  the trainer's own tile, which is walkable by definition); it is the behind and front
+  views that break, and worst against the tall stuff, because a 5-unit arm at a low pitch
+  reaches two or three tiles back.
+
+  The fix, when someone picks it up:
+  - March a ray from the trainer's eye out along the arm toward the wanted camera
+    position, sampling per tile. `tileAt` / `isWalkable` in `labMap.ts` make this cheap —
+    it is a grid walk, not a physics query, and it needs no three.js raycaster.
+  - Stop at the first solid tile whose height reaches the ray's altitude at that point
+    (a bush at 0.8 should not shove the camera in; a roof at 3.4 should), then place the
+    camera slightly in front of the hit.
+  - Ease the recovery outward, not inward: snapping in is invisible, snapping back out is
+    what reads as a glitch.
+  - The map edge wants the same treatment — the arm can currently swing out past the
+    forest border and frame open background.
+
+  Worth having later: a small FOV bump while moving, and a head-bob in first person
+  driven by the existing `playerWalkDistance` counter.
+
 ### Layout & Scenery
 - **Multi-lab overflow** — when sessions exceed lab capacity, open a second map connected
   by a route

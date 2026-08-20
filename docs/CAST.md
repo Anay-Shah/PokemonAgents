@@ -15,10 +15,17 @@ trainer count, you can't be talked to, and no Pokémon belong to you. You're jus
 the person walking around looking at everyone else's work.
 
 WASD or arrows to walk, Space to talk, drag to orbit, wheel to zoom, **F** to
-unlock the camera from yourself.
+unlock the camera from yourself, **F5** to cycle the perspective.
 
 Movement is **camera-relative**: W is always away from you, whichever way the
-camera is pointing.
+camera is pointing. That is what makes the perspective modes free: the same
+input works whether the camera is orbiting the whole city, sitting over your
+shoulder, or looking out through your eyes.
+
+In first person your own sprite is hidden — otherwise the billboard fills the
+screen. In the front view the camera swings round to face you, and **every**
+sprite on the map picks its frame from a half-turned yaw so the whole town faces
+the camera rather than showing it their backs.
 
 ---
 
@@ -67,7 +74,34 @@ orbits, and you can talk to all of them.
 Daisy is Oak's granddaughter. She's here because Gary became the CHAMPION
 trainer, which made the old rival NPC a duplicate of himself.
 
-Positions live in `NPCS` in `client/src/lab/labMap.ts`.
+### In Ecruteak City
+
+Locals, not lab staff. Each one is posted to the building they belong to and
+stands on the street side of its doorway, so walking up to a place is what
+introduces it.
+
+Johto's own cast was never drawn in GBA style, so nobody here is a recolour of
+an aide — each is the closest FireRed sheet **by role**. The game already has a
+ghost specialist, a tower elder and an order of spirit mediums.
+
+| Who | Sprite | Stands | Says |
+|---|---|---|---|
+| **GYM LEADER** | `agatha` | Outside the Gym door | "This is a GHOST gym, so GENGAR trains here whatever its trainer is doing." |
+| **TOWER ELDER** | `mr_fuji` | Under the Bell Tower gate | "Nine storeys of BELL TOWER above us. Only those that can fly may circle it." |
+| **TOWER MEDIUM** | `channeler` | The Burned Tower's yard | "The BURNED TOWER still smoulders. The fire ones keep its embers alive." |
+| **MART CLERK** | `clerk` | Outside the MART door | "Every commit passes over my counter. Business has been brisk today." |
+| **NURSE** | `nurse` | Outside the CENTER door | "New POKéMON are sent out from here. Bring me any that faints on a bad call." |
+| **KIMONO GIRL** | `daisy` | The square, mid-town | "Every POKéMON you see is one of your agents at work. Watch them dance." |
+| **DANCER** | `daisy` | Outside the Dance Theatre | "The ones asleep at their posts are simply waiting their turn." |
+
+Agatha stands in for Morty because FireRed drew no Morty, and a ghost gym wants
+a ghost specialist. Mr. Fuji keeps the Pokémon Tower in Lavender, which makes
+him the game's own idea of a man who looks after a tower; the channelers haunt
+that same tower in a different way, which is what puts them at the Burned Tower
+rather than the Bell.
+
+Each map owns its own cast: positions and lines live in `NPCS` in
+`client/src/lab/maps/oakLab.ts` and `maps/ecruteak.ts`.
 
 ---
 

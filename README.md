@@ -31,6 +31,20 @@ Other sessions draw from the themed pool for that activity, picked from their
 session ID, so a given session always sends out the same Pokémon for the same
 job. Trainers earn badges as they accumulate tool calls.
 
+## Two places to watch from
+
+The switch at the top picks between **Oak's lab** and **Ecruteak City**. It is
+only scenery — the same sessions, the same party, the same rules, standing at
+whatever that map uses for a bookshelf.
+
+Ecruteak adds one thing on top: it tags its landmarks with a Pokémon **type**,
+and a tagged type beats the activity. Blastoise and Lapras work in the fountain,
+the fire types at the Burned Tower, Gengar at the Gym, the psychics at the Dance
+Theatre, and Charizard flies laps of the Bell Tower. Types with nowhere obvious
+to be — electric, grass, normal — stay with their work and turn up anywhere in
+town. The CHAMPION holds the square in the middle and its party fans out across
+the city from there.
+
 The lab is real 3D geometry with real lighting and shadows, rendered through a
 480×320 buffer and upscaled with nearest-neighbour filtering, so the result
 reads as GBA-era pixel art rather than smooth 3D with a filter over it. The
@@ -94,6 +108,12 @@ without live agents. Real sessions still appear alongside them.
 | Wheel | Zoom |
 | <kbd>Q</kbd> / <kbd>E</kbd> | Spin the camera |
 | <kbd>F</kbd> | Toggle follow-trainer vs. free camera |
+| <kbd>F5</kbd> | Cycle the perspective: orbit → behind → front → first person |
+| <kbd>1</kbd>–<kbd>4</kbd> | Jump straight to first / behind / front / free orbit |
+
+The perspective modes work like Minecraft's F5. In first person the trainer is
+hidden and you look along their heading; the two close modes keep their own zoom
+range, so the wheel means something different there than it does in the orbit.
 
 Append `?nopixel` to the URL to render at native resolution, for comparing
 against the pixel pass.
@@ -125,11 +145,12 @@ POST /hooks/claude ─────────────┘   (dedupes by tool
 | `server/src/watchers/claudeWatcher.ts` | Tails transcripts with per-file byte offsets; only replays the tail of recently-touched files on startup |
 | `server/src/parse/sessionParser.ts` | Transcript line → tool events. Every field access is optional-chained: the format is internal to Claude Code and changes between releases |
 | `server/src/state/agentStateManager.ts` | Roster, dedupe, evolution thresholds, idle/despawn sweep |
-| `shared/src/species.ts` | Which Pokémon gets sent out for which work, plus trainer classes and badges |
-| `client/src/lab/TrainerActor.ts` | A session as a trainer: holds a spot, sends out and recalls Pokémon as the work changes |
-| `client/src/lab/labMap.ts` | The lab, authored as ASCII. Edit the rows and the geometry, collision and stations all follow |
-| `client/src/lab/stations.ts` | Derives station slots from the map by finding walkable tiles beside each piece of furniture, then allocates them so two Pokémon never share a spot |
-| `client/src/lab/textures.ts` | Every surface, drawn at runtime as 16×16 character grids in the FRLG palette |
+| `shared/src/species.ts` | Which Pokémon gets sent out for which work, what types it has, plus trainer classes and badges |
+| `client/src/lab/TrainerActor.ts` | A session as a trainer: holds a spot, sends out and recalls Pokémon as the work changes, and flies the ones that can |
+| `client/src/lab/maps/` | One map per place, each authored as ASCII rows plus a legend — `oakLab.ts` and `ecruteak.ts` today |
+| `client/src/lab/labMap.ts` | The **active** map and everything derived from it. Exports live bindings so consumers stay ignorant of there being more than one place |
+| `client/src/lab/stations.ts` | Derives station slots from the map by finding walkable tiles beside each piece of furniture, resolves activity-vs-type placement, then allocates them so two Pokémon never share a spot |
+| `client/src/lab/textures.ts` | Every lab surface, drawn at runtime as 16×16 character grids in the FRLG palette. `texturesEcruteak.ts` does the same for the city |
 | `client/src/lab/pixelPass.ts` | The low-resolution render target, posterise and grade |
 | `client/src/lab/LabRenderer.ts` | Scene, camera rig, input, render loop |
 
@@ -164,9 +185,10 @@ app displays, into **gitignored** directories, from two sources:
 
 None of it is committed or redistributed by this repo.
 
-**Only the lab itself is original art.** Every tile — floor, walls, bookcases,
-machines, the ball table — is generated at runtime from character grids in
-`client/src/lab/textures.ts`, along with the marker, alert and sleep icons in
+**Only the places themselves are original art.** Every tile — the lab's floor,
+walls, bookcases and ball table in `client/src/lab/textures.ts`, and Ecruteak's
+roofs, facades, towers and fountain in `texturesEcruteak.ts` — is generated at
+runtime from character grids, along with the marker, alert and sleep icons in
 `sprites.ts`. The people are not: they were hand-drawn approximations until the
 real overworld sheets replaced them.
 

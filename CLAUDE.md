@@ -16,8 +16,36 @@ Pokémon it sends out.**
 Open a terminal and a trainer walks into the lab. When the session reads files,
 its Pikachu wakes up at the bookshelves. When it runs a command, Blastoise works
 the field-lab coils. Six Pokémon stand permanently at six stations; the ones
-whose work is happening are awake, the rest doze with a Zzz. Idle session, empty
-lab corner.
+whose work is happening are awake, the rest doze with a Zzz, and one that just
+had a tool call fail looks confused. Idle session, empty lab corner.
+
+There are two places to watch from — Oak's lab and Ecruteak City — picked from
+the switch at the top of the screen. It is **only** scenery: the same sessions,
+the same party, the same rules, standing at whatever that map uses for a
+bookshelf. Nothing may work in one map and not the other.
+
+A map may add to *where* things stand without changing any of that. Ecruteak
+tags places with a Pokémon **type** (`typeFurniture`), and a tagged type beats
+the activity: Blastoise runs its commands in the fountain, the fire types at the
+Burned Tower, Gengar at the Gym, the psychics at the Dance Theatre. Flight beats
+element in turn, so Charizard is posted to the Bell Tower and flies it. Types
+with nowhere obvious to be — electric, grass, normal — fall back to the activity
+and turn up anywhere in town. Ecruteak also seats the primary session in the
+middle of town (`championTile`) and lets flying types fly (`allowsFlight`): they
+circle their landmark instead of standing at its wall. Oak's lab sets none of
+the three, so it behaves exactly as it always did.
+
+Each map casts its own people. Ecruteak posts a leader outside the Gym, two
+different orders of tower clergy at the Bell and Burned Towers, a clerk outside
+the MART and a nurse outside the CENTER — each on the street side of the door
+they belong to, so walking up to a building is what introduces it. Johto's own
+cast was never drawn in GBA style, so each one is FireRed's closest equivalent
+*by role*; see `people.ts` for which sheet is standing in for whom.
+
+The three public buildings are composed left-to-right rather than tiled: a
+facade is one 16×16 grid repeated across the whole footprint, so the MART, the
+CENTER and the GYM each give their middle two tiles a separate `*door` kind
+carrying the entrance. Eight identical copies of a door is not a door.
 
 See `docs/POKEDEX.md` for the full roster and `docs/CAST.md` for the humans.
 
@@ -63,14 +91,20 @@ a WebSocket:
 | File | Responsibility |
 |---|---|
 | `shared/src/team.ts` | Which Pokémon are out and which are awake. One rule, shared by the scene and the UI so they cannot disagree. |
-| `shared/src/species.ts` | Activity→species tables, trainer classes, badges |
+| `shared/src/species.ts` | Activity→species tables, **each species' types**, trainer classes, badges |
 | `shared/src/activity.ts` | Tool name → activity, plus the "moves" each Pokémon knows |
-| `client/src/lab/labMap.ts` | The lab, authored as ASCII. Edit the rows and geometry, collision and stations all follow. |
-| `client/src/lab/stations.ts` | Derives station tiles from the map; allocates them so nothing overlaps |
-| `client/src/lab/TrainerActor.ts` | A session as a trainer: its party, their walking, sleeping and wandering |
+| `client/src/lab/maps/` | One `WorldMap` per place, each authored as ASCII rows plus a legend. `oakLab.ts` and `ecruteak.ts` today. Edit the rows and geometry, collision and stations all follow. |
+| `client/src/lab/labMap.ts` | The **active** map and everything derived from it. Exports live bindings (`MAP_WIDTH`, `TILES`, …) that `setActiveMap` reassigns, so consumers stay ignorant of there being more than one place. |
+| `client/src/lab/stations.ts` | Derives station tiles from the active map; resolves activity-vs-type placement; allocates slots so nothing overlaps; computes the landmark a flying type circles. `resetStations()` on a map change. |
+| `client/src/lab/TrainerActor.ts` | A session as a trainer: its party, their walking, sleeping, wandering and — for flying types — circling |
 | `client/src/lab/LabRenderer.ts` | Scene, camera rig, input, render loop |
 | `client/src/lab/overworldSprites.ts` | Sprite-sheet frame tables and camera-relative facing |
 | `client/src/lab/pixelPass.ts` | The 320px render target that makes it look GBA-era |
+| `client/src/lab/textures.ts` | Oak's lab tile art, plus the grid→texture machinery every map uses |
+| `client/src/lab/texturesEcruteak.ts` | Ecruteak's tile art, against its own autumn palette |
+| `client/src/lab/leaves.ts` | Weather, for maps that have a sky. Gusts of falling leaves; pure scenery, declared per map by `falling` |
+| `client/src/lab/people.ts` | The human cast: which FireRed sheet each named role wears |
+| `client/src/ui/MapSwitch.tsx` | The map picker. Scenery only — it changes nothing about what is observed. |
 
 ## Tuning constants
 
@@ -85,6 +119,31 @@ Most behaviour is one named constant. Current values:
 | `BADGE_THRESHOLDS` | 10/25/50/75/120/175/250/350 | tool calls per badge |
 | `MON_SPEED` / `MON_STROLL_SPEED` | 3.4 / 1.5 | tiles per second |
 | `BASE_HEIGHT` | 320 | internal render height in pixels |
+| `CONFUSION_MS` | 5s | `TrainerActor.ts` — how long the "?" bubble shows after a failed tool call |
+| `FLIGHT_SPEED` / `FLAP_RATE` | 3.0 / 7 | `TrainerActor.ts` — a flying type's lap pace and wingbeat |
+| `ORBIT_CLEARANCE` / `ORBIT_HEIGHT` | 1.6 / 1.8 | `stations.ts` — how far outside and above a landmark it circles |
+| `ORBIT_FRACTION` | 0.5 | `stations.ts` — how far up a tall landmark it cruises. Deliberately not the top: nine storeys up, Charizard is a speck |
+| `waveEvery` / `waveSize` | 18s / 100 | `ecruteak.ts` — a gust of leaves, and how many are in it. Waves, not a drizzle: a constant fall reads as static |
+| `MAX_LEAVES` | 320 | `leaves.ts` — hard ceiling on live leaves, whatever the gusts ask for |
+| `PUSH_FRACTION` / `BOW_FRACTION` | 0.55 / 1.0 | `sprites.ts` — **the** fix for sprites intersecting furniture; see below |
+| `FURNITURE_CLEARANCE` | 0.34 | `labMap.ts` — how far a sprite is held off a solid tile, drawn position only |
+| `FURNITURE_INSET` | 0.07 | `buildRoom.ts` — how far a solid tile's *exposed* faces pull in |
+| `PLAYER_RADIUS` | 0.42 | `LabRenderer.ts` — collision half-width |
+
+### Why sprites used to look half-buried in the furniture
+
+A billboard is far wider than the tile it stands on — a Pokémon quad is 2.5
+units across on a 1-unit tile — and it also leans back to meet the camera's
+elevation, putting its head ~1.6 units behind its feet. Both push parts of the
+quad into the furniture beside and behind it. **No amount of moving the sprite
+along the floor fixes this**: the geometry genuinely intersects, so the first
+attempt (nudging the standing position) was treating a symptom.
+
+The fix is in the vertex shader in `sprites.ts`: `uPush` repays the backward
+lean, and `uBow` curves the left and right edges toward the camera so they clear
+the neighbouring tiles while the centre stays planted. Raise them and sprites
+start showing through things genuinely in front of them, so they are tuned to
+just over what the tallest station furniture needs.
 
 ## Conventions
 

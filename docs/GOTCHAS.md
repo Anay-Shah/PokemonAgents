@@ -112,10 +112,23 @@ ever configured it.
 
 - **`?raw` is reserved** by Vite. A URL flag named `?raw` returns a 403 rather
   than reaching the app. The render-comparison flag is `?nopixel`.
+- **F5 is a game key now**, and the handler calls `preventDefault()`, so the
+  browser's own reload is suppressed while the canvas has focus. Anything that
+  "presses F5 to refresh" — including automation — silently cycles the camera
+  perspective instead. Reload with `location.reload()` or the toolbar button.
 - **HMR can leave stale module instances.** Two copies of a module means two
   copies of its state, and probes then read a store the app isn't using. If
   something is inexplicably empty or frozen after edits, **hard reload before
   debugging further** — more than once the "bug" was a stale instance.
+- **`labMap.ts` is the worst case of that.** Editing a map file re-executes
+  `labMap.ts`, whose module body resets the active map to `DEFAULT_MAP_ID` —
+  Oak's lab. `setActiveMap` is only called from a `LabScene` effect keyed on
+  `mapId`, which does *not* re-run, so the renderer goes on drawing Ecruteak
+  while every live binding (`TILES`, `MAP_WIDTH`, `activityFurniture()`) answers
+  for the lab. The symptom is nonsense that looks like a placement bug: Pokémon
+  posted to tiles that aren't walkable, `typeFurniture` empty, flight off. It
+  cost real time here. **Reload the page after editing anything under `maps/`
+  before believing what you see.**
 - **`raw.githubusercontent.com` is unreachable from the Bash tool** here, but
   works from Node and PowerShell. The `api.github.com` host works everywhere.
   Fetch scripts must run through Node.
@@ -148,3 +161,28 @@ are the obvious failure, and they look plausible enough to miss.
 There's a table-driven check for this: import `overworldSprites.ts` in the page
 and assert `facingFor()` across several camera angles. Eight cases at three
 angles catch every quadrant and mirror error. Do that rather than eyeballing it.
+
+---
+
+## A building's *top* is most of what you see of it, not its facade
+
+The camera looks down at roughly 40°, so a two-unit wall shows only a sliver of
+facade and a full tile of its top face. Two consequences, both of which cost a
+round of "why does it still look wrong":
+
+- **Roof the whole footprint bar the front row.** The MART and the CENTER were
+  authored as two rows of roof over *three* rows of wall, so three fifths of
+  each building was wall tiles seen from above — capped in plain plaster, which
+  read as a tray of white pads with a roof sitting behind it. They are now four
+  rows of roof over one row of facade, and the one wall row is capped in the
+  roof's own material so it reads as the lower course over the entrance.
+- **Never put an emblem on a roof top tile.** A tile texture is repeated across
+  every tile of the footprint, so the CENTER's Poké Ball was drawn sixteen
+  times. Anything on a top face has to be a pattern that tiles — bands and
+  courses do, badges do not. If a building needs a mark, put it on the facade,
+  where the tile is one of a kind (`martdoorl` carries the MART's disc).
+
+The same reasoning is why a shopfront needs more than one wall kind at all: one
+16×16 grid repeated eight times across a front is wallpaper, not a storefront.
+Entrances that span two tiles — the CENTER's arch — need a **left and a right
+half**, because half an arch drawn twice is two half arches.
