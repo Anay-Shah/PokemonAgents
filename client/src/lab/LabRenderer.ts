@@ -15,17 +15,21 @@ import {
   MAP_WIDTH,
   NPCS,
   PLAYER_SPAWN,
+  activeMap,
+  clearanceOffset,
   isWalkable,
   tileToWorld,
   worldToTile,
 } from './labMap.js';
-import { buildRoom } from './buildRoom.js';
+import { resetStations } from './stations.js';
+import { buildRoom, type BuiltRoom } from './buildRoom.js';
 import { PixelPass } from './pixelPass.js';
+import { FallingLeaves } from './leaves.js';
 import { Billboard } from './sprites.js';
 import { PERSON_ASPECT, getCastSheet } from './people.js';
 import { facingFor, frameFor, type Facing, type Sheet } from './overworldSprites.js';
 import { TrainerActor } from './TrainerActor.js';
-import { actions, getState, live } from '../state/gameStore.js';
+import { actions, getState, live, type ViewMode } from '../state/gameStore.js';
 
 /**
  * Owns the entire 3D scene: geometry, lighting, characters, camera, input and
@@ -44,16 +48,55 @@ const PLAYER_HEIGHT = 2.5;
 const NPC_HEIGHT = 2.5;
 /** How close the trainer must be to start a conversation. */
 const INTERACT_RANGE = 2.1;
-/** Distance the trainer keeps from walls, in tiles. */
-const PLAYER_RADIUS = 0.32;
+/**
+ * Distance the trainer keeps from walls and furniture, in tiles.
+ *
+ * Raised from the original 0.32: sprites are billboards wider than the tile
+ * they stand on and lean back toward the camera, so pressing right up against a
+ * bookcase put the trainer's shoulder inside it. This is the collision half of
+ * the fix; `FURNITURE_INSET` in buildRoom pulls the furniture back to meet it.
+ */
+const PLAYER_RADIUS = 0.42;
 
 const CAMERA_MIN_DISTANCE = 8;
-const CAMERA_MAX_DISTANCE = 46;
+const CAMERA_MAX_DISTANCE = 60;
 const CAMERA_MIN_PITCH = 0.35;
 const CAMERA_MAX_PITCH = 1.45;
 /** How far inside the map edges the camera target is allowed to travel. */
 const CAMERA_MARGIN_X = 12;
 const CAMERA_MARGIN_Z = 9;
+
+/**
+ * The over-the-shoulder rig, which wants a far shorter arm than an orbit of the
+ * whole city: `CAMERA_MIN_DISTANCE` is a sensible floor for an orbit and much
+ * too far away for a chase camera, so the two keep separate distances and the
+ * wheel drives whichever is in use.
+ */
+const FOLLOW_DISTANCE = 5;
+const FOLLOW_MIN_DISTANCE = 2.6;
+const FOLLOW_MAX_DISTANCE = 12;
+/** Where the trainer's eyes are, given a 2.5-unit sprite standing on the floor. */
+const EYE_HEIGHT = 1.55;
+/** Pitch at which the first-person view looks level at the horizon. */
+const LEVEL_PITCH = 0.8;
+
+/**
+ * A starting orbit that frames whichever map is active. Ecruteak is half again
+ * as wide as Oak's lab, and the old fixed 22 units put the camera inside the
+ * town rather than above it.
+ */
+const orbitDistanceFor = (span: number): number =>
+  clamp(span * 0.7, CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE);
+
+/** F5 steps through these in order, exactly as Minecraft does. */
+const VIEW_CYCLE: ViewMode[] = ['orbit', 'third', 'front', 'first'];
+/** …and 1-4 pick one directly. */
+const VIEW_KEYS: Record<string, ViewMode> = {
+  '1': 'first',
+  '2': 'third',
+  '3': 'front',
+  '4': 'orbit',
+};
 
 const MOVEMENT_KEYS = new Set([
   'arrowup',
@@ -72,7 +115,7 @@ export class LabRenderer {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly pixelPass = new PixelPass();
-  private readonly room: { group: THREE.Group; dispose: () => void };
+  private readonly room: BuiltRoom;
 
   readonly actors = new Map<string, TrainerActor>();
   private readonly npcBillboards: Array<{
@@ -92,7 +135,9 @@ export class LabRenderer {
   private readonly camRig = {
     yaw: 0,
     pitch: 0.8,
-    distance: 22,
+    distance: orbitDistanceFor(Math.max(MAP_WIDTH, MAP_HEIGHT)),
+    /** The chase camera's own arm length, kept separate from the orbit's. */
+    follow: FOLLOW_DISTANCE,
     targetX: 0,
     targetZ: 0,
     dragging: false,
@@ -101,11 +146,21 @@ export class LabRenderer {
     spin: 0,
   };
 
+  private viewMode: ViewMode = 'orbit';
+
   private playerX: number;
   private playerZ: number;
+  /** The player's drawn position: `playerX`/`playerZ` held off the furniture. */
+  private playerDrawX: number;
+  private playerDrawZ: number;
+
+  /** Whatever is falling on this map, if anything at all is. */
+  private readonly leaves: FallingLeaves | null;
 
   private frame = 0;
   private lastTime = 0;
+  /** Seconds since the scene was built. Drives everything that animates. */
+  private elapsed = 0;
   private disposed = false;
   private readonly lookTarget = new THREE.Vector3();
   private readonly resizeObserver: ResizeObserver;
@@ -121,18 +176,28 @@ export class LabRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    this.scene.background = new THREE.Color('#1b2430');
+    // Everything below is rebuilt per map, so a switch is a fresh renderer.
+    resetStations();
+    this.scene.background = new THREE.Color(activeMap().theme.background);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 200);
 
     this.room = buildRoom();
     this.scene.add(this.room.group);
+
+    // Weather is the map's to declare. Indoors there is none, and `leaves`
+    // stays null rather than the scene carrying an empty particle system.
+    const falling = activeMap().falling;
+    this.leaves = falling ? new FallingLeaves(falling, MAP_WIDTH, MAP_HEIGHT) : null;
+    if (this.leaves) this.scene.add(this.leaves.group);
     this.addLighting();
     this.addNpcs();
 
     const [px, pz] = tileToWorld(PLAYER_SPAWN[0], PLAYER_SPAWN[1]);
     this.playerX = px;
     this.playerZ = pz;
+    this.playerDrawX = px;
+    this.playerDrawZ = pz;
     live.playerX = px;
     live.playerZ = pz;
 
@@ -140,6 +205,10 @@ export class LabRenderer {
     this.player = new Billboard(this.playerSheet.texture, PLAYER_HEIGHT, PERSON_ASPECT);
     this.player.setPosition(px, pz);
     this.scene.add(this.player.group);
+
+    // A fresh renderer (a map switch, a reload) always starts in the orbit.
+    live.viewMode = this.viewMode;
+    live.viewModeChangedAt = 0;
 
     this.pixelPass.enabled = !new URLSearchParams(location.search).has('nopixel');
 
@@ -165,15 +234,18 @@ export class LabRenderer {
 
   private addLighting(): void {
     const span = Math.max(MAP_WIDTH, MAP_HEIGHT);
+    const theme = activeMap().theme;
 
-    // The lab interior is bright and near-white in the source art, so the fill
-    // is strong and only faintly warm.
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb6c4ce, 1.45));
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    // Fill. The lab interior is bright and near-white in the source art; an
+    // autumn afternoon outdoors wants a cool sky over warm ground instead.
+    this.scene.add(
+      new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, theme.hemiIntensity),
+    );
+    this.scene.add(new THREE.AmbientLight(0xffffff, theme.ambientIntensity));
 
     // Key light. Low shadow-map resolution on purpose - chunky shadows suit the
     // art style and keep silhouettes readable after downsampling.
-    const key = new THREE.DirectionalLight(0xfffaf2, 1.05);
+    const key = new THREE.DirectionalLight(theme.keyColor, theme.keyIntensity);
     key.position.set(-span * 0.45, span * 0.9, -span * 0.35);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -187,8 +259,8 @@ export class LabRenderer {
     key.shadow.normalBias = 0.03;
     this.scene.add(key);
 
-    // Cool rim from the south windows, to separate sprites from the floor.
-    const rim = new THREE.DirectionalLight(0xcfe2ff, 0.35);
+    // Cool rim from the south, to separate sprites from the ground.
+    const rim = new THREE.DirectionalLight(theme.rimColor, theme.rimIntensity);
     rim.position.set(span * 0.5, span * 0.35, span * 0.6);
     this.scene.add(rim);
   }
@@ -250,23 +322,29 @@ export class LabRenderer {
   }
 
   private update(delta: number): void {
+    this.elapsed += delta;
+    this.room.update(this.elapsed);
+    this.leaves?.update(delta, this.camera);
+
     this.updatePlayer(delta);
     this.updateCamera(delta);
 
+    const yaw = this.frameYaw();
+
     for (const actor of this.actors.values()) {
-      actor.update(delta, this.camera, this.camRig.yaw);
+      actor.update(delta, this.camera, yaw);
     }
 
     for (const npc of this.npcBillboards) {
       npc.billboard.faceCamera(this.camera, npc.x, npc.z);
       // Standing NPCs still need a camera-relative frame, or they would all
       // face the same way regardless of where you view them from.
-      const facing = rotateFacing(npc.facing, this.camRig.yaw);
+      const facing = rotateFacing(npc.facing, yaw);
       const { frame, flip } = frameFor(facing, null);
       npc.billboard.setFrame(frame, flip, npc.sheet.frameCount);
     }
 
-    this.player.faceCamera(this.camera, this.playerX, this.playerZ);
+    this.player.faceCamera(this.camera, this.playerDrawX, this.playerDrawZ);
   }
 
   private updatePlayer(delta: number): void {
@@ -297,7 +375,7 @@ export class LabRenderer {
       const nextZ = this.playerZ + worldZ * step;
       if (canStand(this.playerX, nextZ)) this.playerZ = nextZ;
 
-      this.playerFacing = facingFor(worldX / length, worldZ / length, yaw);
+      this.playerFacing = facingFor(worldX / length, worldZ / length, this.frameYaw());
       this.playerWalkDistance += PLAYER_SPEED * delta;
     } else {
       this.playerWalkDistance = 0;
@@ -308,7 +386,12 @@ export class LabRenderer {
     const { frame, flip } = frameFor(this.playerFacing, phase);
     this.player.setFrame(frame, flip, this.playerSheet.frameCount);
 
-    this.player.setPosition(this.playerX, this.playerZ);
+    // Same clearance the Pokemon get: nudge the drawn sprite off anything solid
+    // it is pressed against, without moving the tile it actually occupies.
+    const [offsetX, offsetZ] = clearanceOffset(this.playerX, this.playerZ);
+    this.playerDrawX = this.playerX + offsetX;
+    this.playerDrawZ = this.playerZ + offsetZ;
+    this.player.setPosition(this.playerDrawX, this.playerDrawZ);
     this.player.setLift(0);
 
     live.playerX = this.playerX;
@@ -320,9 +403,41 @@ export class LabRenderer {
     live.nearbyLabel = nearest?.label ?? null;
   }
 
+  /**
+   * Cycle, or jump straight to, a perspective.
+   *
+   * The three follow modes always track the trainer, so `followPlayer` - which
+   * only ever meant "should the orbit chase me" - is left alone and restored
+   * when the orbit comes back round.
+   */
+  private setViewMode(mode: ViewMode): void {
+    if (mode === this.viewMode) return;
+    this.viewMode = mode;
+    this.player.group.visible = mode !== 'first';
+    live.viewMode = mode;
+    live.viewModeChangedAt = performance.now();
+  }
+
+  /**
+   * The yaw billboards choose their frame from.
+   *
+   * Everything on the map picks a walk frame relative to where the camera is
+   * (`facingFor`). In the front view the camera has swung round to look back at
+   * the trainer, so that same yaw would show everyone's back to a camera
+   * pointed at their face - half a turn puts it right for every sprite at once.
+   */
+  private frameYaw(): number {
+    return this.viewMode === 'front' ? this.camRig.yaw + Math.PI : this.camRig.yaw;
+  }
+
   private updateCamera(delta: number): void {
     const rig = this.camRig;
     rig.yaw += rig.spin * delta * 1.2;
+
+    if (this.viewMode !== 'orbit') {
+      this.updateFollowCamera();
+      return;
+    }
 
     // Clamp the follow target well inside the room. The lab is the whole world,
     // so letting the camera track the trainer to the south door would frame a
@@ -344,6 +459,47 @@ export class LabRenderer {
       rig.targetZ + Math.cos(rig.yaw) * horizontal,
     );
     this.lookTarget.set(rig.targetX, 1.1, rig.targetZ);
+    this.camera.lookAt(this.lookTarget);
+  }
+
+  /**
+   * First person, over the shoulder, and the same rig swung round to the front.
+   *
+   * All three hang off the trainer's drawn position rather than the smoothed
+   * orbit target: at this range any easing reads as the camera lagging behind
+   * the sprite, which is worse than the camera being exactly where it should
+   * be. `camRig.pitch` keeps its orbit meaning - larger is higher up and
+   * looking further down - so dragging feels the same in every mode.
+   */
+  private updateFollowCamera(): void {
+    const rig = this.camRig;
+    const eyeX = this.playerDrawX;
+    const eyeZ = this.playerDrawZ;
+
+    if (this.viewMode === 'first') {
+      // Stand at the trainer's eye line and look along the yaw, with the pitch
+      // read as an elevation either side of level.
+      const elevation = LEVEL_PITCH - rig.pitch;
+      const reach = Math.cos(elevation) * 4;
+      this.camera.position.set(eyeX, EYE_HEIGHT, eyeZ);
+      this.lookTarget.set(
+        eyeX - Math.sin(rig.yaw) * reach,
+        EYE_HEIGHT + Math.sin(elevation) * 4,
+        eyeZ - Math.cos(rig.yaw) * reach,
+      );
+      this.camera.lookAt(this.lookTarget);
+      return;
+    }
+
+    // Behind by default; the front view is the same arm, half a turn round.
+    const sign = this.viewMode === 'front' ? -1 : 1;
+    const horizontal = Math.cos(rig.pitch) * rig.follow * sign;
+    this.camera.position.set(
+      eyeX + Math.sin(rig.yaw) * horizontal,
+      EYE_HEIGHT + Math.sin(rig.pitch) * rig.follow,
+      eyeZ + Math.cos(rig.yaw) * horizontal,
+    );
+    this.lookTarget.set(eyeX, EYE_HEIGHT, eyeZ);
     this.camera.lookAt(this.lookTarget);
   }
 
@@ -391,11 +547,20 @@ export class LabRenderer {
     };
     this.onWheel = (e) => {
       e.preventDefault();
-      rig.distance = clamp(
-        rig.distance + e.deltaY * 0.02,
-        CAMERA_MIN_DISTANCE,
-        CAMERA_MAX_DISTANCE,
-      );
+      // The wheel drives whichever arm is in use. First person has none.
+      if (this.viewMode === 'orbit') {
+        rig.distance = clamp(
+          rig.distance + e.deltaY * 0.02,
+          CAMERA_MIN_DISTANCE,
+          CAMERA_MAX_DISTANCE,
+        );
+      } else if (this.viewMode !== 'first') {
+        rig.follow = clamp(
+          rig.follow + e.deltaY * 0.006,
+          FOLLOW_MIN_DISTANCE,
+          FOLLOW_MAX_DISTANCE,
+        );
+      }
     };
     this.onKeyDown = (e) => {
       const key = e.key.toLowerCase();
@@ -415,6 +580,19 @@ export class LabRenderer {
         this.keys.add(key);
         return;
       }
+      // F5 cycles the perspective, 1-4 pick one. The browser's own F5 is a
+      // page reload, so this one has to be taken off it explicitly.
+      if (key === 'f5') {
+        e.preventDefault();
+        const next = (VIEW_CYCLE.indexOf(this.viewMode) + 1) % VIEW_CYCLE.length;
+        this.setViewMode(VIEW_CYCLE[next]);
+        return;
+      }
+      if (VIEW_KEYS[key]) {
+        this.setViewMode(VIEW_KEYS[key]);
+        return;
+      }
+
       if (key === 'q') rig.spin = -1;
       if (key === 'e') rig.spin = 1;
       if (key === 'f') live.followPlayer = !live.followPlayer;
@@ -519,6 +697,7 @@ export class LabRenderer {
 
     this.player.dispose();
     this.room.dispose();
+    this.leaves?.dispose();
     this.pixelPass.dispose();
     this.renderer.dispose();
   }
