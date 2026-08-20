@@ -147,6 +147,13 @@ export class ClaudeWatcher {
           });
         }
 
+        // Errors are reported on their own line, after the call they belong to.
+        if (parsed.sessionId) {
+          for (const toolUseId of parsed.toolErrors) {
+            this.agents.markToolError(parsed.sessionId, toolUseId);
+          }
+        }
+
         if (parsed.toolUses.length === 0) continue;
         for (const event of eventsFromLine(parsed, context)) {
           this.agents.applyEvent(event);

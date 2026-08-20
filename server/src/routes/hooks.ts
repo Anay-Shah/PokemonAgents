@@ -83,6 +83,7 @@ export function hooksRoute(agents: AgentStateManager): Hono {
           target: targetForTool(tool, input),
           activity: activityForTool(tool, input),
           ts: Date.now(),
+          isError: isFailure(event, body.tool_response),
         });
         break;
       }
@@ -95,6 +96,19 @@ export function hooksRoute(agents: AgentStateManager): Hono {
   });
 
   return app;
+}
+
+/**
+ * Whether a PostToolUse payload describes a failure.
+ *
+ * The dedicated failure event is the clear signal; `tool_response.is_error` is
+ * checked as well because plain PostToolUse carries it for tools that report an
+ * error without throwing.
+ */
+function isFailure(event: string, response: unknown): boolean {
+  if (event === 'PostToolUseFailure') return true;
+  if (!response || typeof response !== 'object') return false;
+  return (response as { is_error?: unknown }).is_error === true;
 }
 
 function str(v: unknown): string | undefined {

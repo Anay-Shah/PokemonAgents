@@ -54,6 +54,8 @@ export interface IncomingEvent extends AgentSeed {
   activity: Activity;
   ts?: number;
   tokens?: number;
+  /** Set when the hook already knows the call failed. */
+  isError?: boolean;
 }
 
 type Events = {
@@ -93,6 +95,27 @@ export class AgentStateManager extends EventEmitter<Events> {
 
   get(id: string): AgentState | undefined {
     return this.agents.get(id);
+  }
+
+  /**
+   * Flag a tool call that came back as an error.
+   *
+   * The transcript reports the failure on a later line than the call itself, so
+   * the activity is recovered from the recent ring buffer by `tool_use_id`. An
+   * id we no longer hold - the buffer is short - falls back to whatever the
+   * agent is doing now, which is the right station often enough to be worth
+   * showing rather than dropping the error on the floor.
+   */
+  markToolError(sessionId: string, toolUseId: string): void {
+    const agent = this.agents.get(sessionId);
+    if (!agent) return;
+
+    const match = agent.recent.find((e) => e.id === toolUseId);
+    if (match) match.isError = true;
+
+    agent.lastErrorAt = Date.now();
+    agent.lastErrorActivity = match?.activity ?? agent.activity;
+    this.emit('update', agent);
   }
 
   /** Register a session with no activity yet (SessionStart hook, new JSONL file). */
@@ -174,6 +197,10 @@ export class AgentStateManager extends EventEmitter<Events> {
     agent.lastSeenAt = Date.now();
     agent.status = 'active';
     agent.stats.toolCalls += 1;
+    if (incoming.isError) {
+      agent.lastErrorAt = ts;
+      agent.lastErrorActivity = incoming.activity;
+    }
     if (incoming.activity === 'editing') agent.stats.filesEdited += 1;
     if (incoming.tokens) agent.stats.tokens += incoming.tokens;
 
@@ -184,6 +211,7 @@ export class AgentStateManager extends EventEmitter<Events> {
       target: incoming.target,
       activity: incoming.activity,
       ts,
+      isError: incoming.isError,
     };
     agent.recent = [event, ...agent.recent].slice(0, RECENT_LIMIT);
 

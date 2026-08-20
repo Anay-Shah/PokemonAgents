@@ -18,6 +18,14 @@ export interface ParsedLine {
   tokens?: number;
   /** One entry per tool_use block found on an assistant message. */
   toolUses: Array<{ id?: string; name: string; input?: unknown }>;
+  /**
+   * Tool calls that came back as errors, by `tool_use_id`.
+   *
+   * These arrive on a later *user* message than the tool_use that caused them,
+   * which is why they are reported separately rather than folded into
+   * `toolUses` - the state manager rejoins them by id.
+   */
+  toolErrors: string[];
 }
 
 export function parseLine(raw: string): ParsedLine | null {
@@ -55,6 +63,29 @@ export function parseLine(raw: string): ParsedLine | null {
     }
   }
 
+  // Failed tool calls come back as tool_result blocks carrying is_error. The
+  // flag has appeared both on the block and on the transcript's own
+  // toolUseResult summary, so check whichever is present.
+  const toolErrors: string[] = [];
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (!block || typeof block !== 'object') continue;
+      const b = block as { type?: unknown; tool_use_id?: unknown; is_error?: unknown };
+      if (b.type !== 'tool_result') continue;
+      if (b.is_error !== true) continue;
+      if (typeof b.tool_use_id === 'string') toolErrors.push(b.tool_use_id);
+    }
+  }
+  const summary = obj.toolUseResult as { is_error?: unknown } | undefined;
+  if (summary && typeof summary === 'object' && summary.is_error === true) {
+    for (const block of Array.isArray(content) ? content : []) {
+      const b = block as { tool_use_id?: unknown };
+      if (b && typeof b.tool_use_id === 'string' && !toolErrors.includes(b.tool_use_id)) {
+        toolErrors.push(b.tool_use_id);
+      }
+    }
+  }
+
   const usage = message?.usage as Record<string, unknown> | undefined;
   const tokens =
     num(usage?.input_tokens) +
@@ -75,6 +106,7 @@ export function parseLine(raw: string): ParsedLine | null {
     ts,
     tokens: tokens || undefined,
     toolUses,
+    toolErrors,
   };
 }
 

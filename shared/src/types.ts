@@ -31,6 +31,11 @@ export interface ToolEvent {
   target?: string;
   activity: Activity;
   ts: number;
+  /**
+   * True when the tool call came back as an error. Drives the confusion sprite
+   * over the Pokemon whose station the failing work belongs to.
+   */
+  isError?: boolean;
 }
 
 export interface AgentStats {
@@ -87,6 +92,12 @@ export interface AgentState {
    */
   lastSeenAt: number;
   status: AgentStatus;
+  /**
+   * When a tool call last failed, and which station it belonged to. The Pokemon
+   * posted there shows a confusion sprite for a few seconds afterwards.
+   */
+  lastErrorAt?: number;
+  lastErrorActivity?: Activity;
   /**
    * True once a SessionStart hook has been seen and until SessionEnd. While
    * set, the session is known to be alive and is never aged out for going
