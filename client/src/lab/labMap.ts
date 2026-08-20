@@ -1,92 +1,86 @@
+import type { Activity, PokemonType } from '@pokelab/shared';
+import { DEFAULT_MAP_ID, mapById, type MapId } from './maps/index.js';
+import type { Npc, TileKind, WorldMap } from './maps/types.js';
+
 /**
- * Professor Oak's Research Lab.
+ * The active map, and everything derived from it.
  *
- * Authored as ASCII so the layout is readable and editable in place. It follows
- * the FireRed/LeafGreen interior - bookshelf banks along the north wall and in
- * both southern corners, Oak's desk and PC at the top-left, the teal Poke Ball
- * table dead centre, and striped lab machines flanking both side walls - then
- * extends south past a low partition into an annex so a dozen agents have room
- * to spread out.
+ * This used to *be* Oak's lab. It is now the one place that knows which map is
+ * being drawn, so that every consumer - collision, pathfinding, stations, the
+ * minimap, the 3D build - can go on importing plain values and stay ignorant of
+ * there being more than one place.
  *
- * 1 tile = 1 world unit = 16 texture pixels.
+ * The exported bindings are `let` on purpose: ES module exports are live, so
+ * reassigning them in `setActiveMap` updates every importer without anyone
+ * having to re-read anything. Nothing outside this module may assign to them.
  */
 
 export const TILE = 1;
 
-export type TileKind =
-  | 'void'
-  | 'floor'
-  | 'mat'
-  | 'door'
-  | 'wall'
-  | 'partition'
-  | 'bookshelf'
-  | 'machine'
-  | 'desk'
-  | 'monitor'
-  | 'balltable'
-  | 'storage'
-  | 'plant'
-  | 'coil'
-  | 'tank';
+export type { TileKind, Npc, MapTheme, TileMaterialSet } from './maps/types.js';
+export type { MapId } from './maps/index.js';
 
-const LEGEND: Record<string, TileKind> = {
-  '#': 'wall',
-  '.': 'floor',
-  m: 'mat',
-  d: 'door',
-  w: 'partition',
-  B: 'bookshelf',
-  C: 'machine',
-  D: 'desk',
-  P: 'monitor',
-  T: 'balltable',
-  X: 'storage',
-  p: 'plant',
-  c: 'coil',
-  t: 'tank',
-};
+let active: WorldMap = mapById(DEFAULT_MAP_ID);
 
-// prettier-ignore
-const ROWS: string[] = [
-  '################################', //  0  north wall
-  '#DDDP..BBBBBBBBBBBBBB..XX..cc..#', //  1  Oak's desk + PC | bookshelf bank | storage | coils
-  '#..............................#', //  2  service aisle in front of the north wall
-  '#CC..........................CC#', //  3  lab machine counters (west + east)
-  '#CC..........................CC#', //  4
-  '#CC..........................CC#', //  5
-  '#..............................#', //  6
-  '#..............................#', //  7
-  '#.............TTT..............#', //  8  the Poke Ball table
-  '#..............................#', //  9
-  '#..............................#', // 10
-  '#CC..........................CC#', // 11  second bank of machines
-  '#CC..........................CC#', // 12
-  '#CC..........................CC#', // 13
-  '#..............................#', // 14
-  '#.p..........................p.#', // 15  potted plants
-  '#..............................#', // 16
-  '#wwwwwww......wwww......wwwwwww#', // 17  low partition, two gaps
-  '#..............................#', // 18
-  '#BBBBBBB....tt....tt....BBBBBBB#', // 19  corner bookshelf banks + specimen tanks
-  '#..............................#', // 20
-  '#..............................#', // 21
-  '#.............mmmm.............#', // 22  entrance mat
-  '###############dd###############', // 23  south wall + door
-];
+export let MAP: WorldMap = active;
+export let MAP_WIDTH = 0;
+export let MAP_HEIGHT = 0;
+export let TILES: TileKind[][] = [];
+export let TILE_HEIGHT: Record<TileKind, number> = {} as Record<TileKind, number>;
+export let SIDE_REPEAT: Partial<Record<TileKind, number>> = {};
+export let EMISSIVE_TILES: Set<TileKind> = new Set();
+export let PLAYER_SPAWN: [number, number] = [0, 0];
+export let NPCS: Npc[] = [];
 
-export const MAP_WIDTH = ROWS[0].length;
-export const MAP_HEIGHT = ROWS.length;
+let walkableKinds: Set<TileKind> = new Set();
 
-if (ROWS.some((r) => r.length !== MAP_WIDTH)) {
-  throw new Error('labMap: every row must be the same width');
+/**
+ * Point the whole client at a different map.
+ *
+ * Callers are responsible for rebuilding anything that cached map-derived
+ * state - `LabRenderer` is recreated wholesale, which is what makes this safe.
+ */
+export function setActiveMap(id: MapId): void {
+  active = mapById(id);
+  refresh();
 }
 
-export const TILES: TileKind[][] = ROWS.map((row) =>
-  [...row].map((ch) => LEGEND[ch] ?? 'void'),
-);
+export function activeMap(): WorldMap {
+  return active;
+}
 
-const WALKABLE = new Set<TileKind>(['floor', 'mat', 'door']);
+function refresh(): void {
+  const rows = active.rows;
+  if (rows.some((r) => r.length !== rows[0].length)) {
+    throw new Error(`${active.id}: every row must be the same width`);
+  }
+
+  MAP = active;
+  MAP_WIDTH = rows[0].length;
+  MAP_HEIGHT = rows.length;
+  TILES = rows.map((row) => [...row].map((ch) => active.legend[ch] ?? 'void'));
+
+  // Filled out from the map's sparse table so consumers can index it freely:
+  // a kind with no declared height is flat.
+  const heights = {} as Record<TileKind, number>;
+  for (const row of TILES) {
+    for (const kind of row) heights[kind] = active.heights[kind] ?? 0;
+  }
+  heights.void = 0;
+  TILE_HEIGHT = heights;
+
+  SIDE_REPEAT = active.sideRepeat;
+  EMISSIVE_TILES = new Set(active.emissive);
+  PLAYER_SPAWN = active.playerSpawn;
+  NPCS = active.npcs;
+  walkableKinds = new Set(active.walkable);
+}
+
+refresh();
+
+/* ------------------------------------------------------------------ */
+/* Queries                                                             */
+/* ------------------------------------------------------------------ */
 
 export function tileAt(x: number, y: number): TileKind {
   if (y < 0 || y >= MAP_HEIGHT || x < 0 || x >= MAP_WIDTH) return 'void';
@@ -94,47 +88,37 @@ export function tileAt(x: number, y: number): TileKind {
 }
 
 export function isWalkable(x: number, y: number): boolean {
-  return WALKABLE.has(tileAt(x, y));
+  return walkableKinds.has(tileAt(x, y));
 }
 
-/** How tall each tile kind stands, in world units. 0 = flat floor. */
-export const TILE_HEIGHT: Record<TileKind, number> = {
-  void: 0,
-  floor: 0,
-  mat: 0,
-  door: 0,
-  // Walls are deliberately shorter than a real room. Any taller and the wall
-  // nearest the camera occludes half the lab at the default tilt.
-  wall: 2.5,
-  partition: 0.9,
-  bookshelf: 2.0,
-  machine: 1.0,
-  desk: 0.85,
-  monitor: 1.5,
-  balltable: 0.75,
-  storage: 1.3,
-  plant: 0.95,
-  coil: 1.7,
-  tank: 1.6,
-};
+/** Which furniture hosts each kind of work on this map. */
+export function activityFurniture(): Partial<Record<Activity, TileKind[]>> {
+  return active.activityFurniture;
+}
 
-/**
- * How many times the 16px side texture tiles vertically. Set per kind rather
- * than derived from height: the bookcase art already contains three shelves, so
- * repeating it would shrink the books into mush.
- */
-export const SIDE_REPEAT: Partial<Record<TileKind, number>> = {
-  wall: 2,
-  bookshelf: 1,
-  partition: 1,
-};
+/** Which place each Pokemon type is drawn to, if this map places by type. */
+export function typeFurniture(): Partial<Record<PokemonType, TileKind[]>> {
+  return active.typeFurniture ?? {};
+}
 
-/** Tiles that glow - they get a point light and are excluded from palette clamp. */
-export const EMISSIVE_TILES = new Set<TileKind>(['monitor', 'storage', 'coil', 'tank']);
+/** Where trainers stand, in the order they are handed out. */
+export function homeTiles(): Array<[number, number]> {
+  return active.homeTiles;
+}
+
+/** Whether flying types circle their landmark here rather than standing at it. */
+export function allowsFlight(): boolean {
+  return active.allowsFlight === true;
+}
+
+/** Where the primary session stands, if this map reserves a spot for it. */
+export function championTile(): [number, number] | null {
+  return active.championTile ?? null;
+}
 
 /**
  * Convert tile coordinates to world space. The map is centred on the origin so
- * the camera can orbit around the middle of the lab.
+ * the camera can orbit around the middle of it.
  */
 export function tileToWorld(x: number, y: number): [number, number] {
   return [x - MAP_WIDTH / 2 + 0.5, y - MAP_HEIGHT / 2 + 0.5];
@@ -147,58 +131,53 @@ export function worldToTile(wx: number, wz: number): [number, number] {
   ];
 }
 
-/** Where the player trainer starts: just inside the south door, on the mat. */
-export const PLAYER_SPAWN: [number, number] = [15, 21];
-
 /* ------------------------------------------------------------------ */
-/* Static cast                                                         */
+/* Furniture clearance                                                 */
 /* ------------------------------------------------------------------ */
-
-import type { CastId } from './people.js';
-import type { Facing } from './overworldSprites.js';
-
-export interface Npc {
-  /** Which overworld sheet to draw. */
-  cast: CastId;
-  tile: [number, number];
-  /** Which way they stand, before the camera-relative adjustment. */
-  facing: Facing;
-  name: string;
-  line: string;
-}
 
 /**
- * The lab's permanent residents. Gary is the CHAMPION trainer now, so the old
- * rival NPC would have been a duplicate - Oak's granddaughter Daisy stands
- * there instead.
+ * How far a character is held back from the face of a solid tile, in tiles.
+ *
+ * Sprites are billboards a good deal wider than the tile they stand on, and
+ * they lean back to meet the camera, so a character standing dead centre on the
+ * tile beside a bookcase genuinely intersects it - which is what made Pikachu
+ * look like it was filed among the books. Furniture is also drawn slightly
+ * inset (see `FURNITURE_INSET` in buildRoom), and the two together leave a
+ * visible margin around everything solid.
  */
-export const NPCS: Npc[] = [
-  {
-    cast: 'oak',
-    tile: [6, 8],
-    facing: 'east',
-    name: 'PROF. OAK',
-    line: 'Ah, there you are! Every POKéMON here is one of your agents at work.',
-  },
-  {
-    cast: 'aide',
-    tile: [10, 4],
-    facing: 'south',
-    name: 'LAB AIDE',
-    line: 'The ones by the shelves are reading files. Busy, busy!',
-  },
-  {
-    cast: 'aide',
-    tile: [24, 12],
-    facing: 'west',
-    name: 'LAB AIDE',
-    line: 'When one calls for help, SQUIRTLE fetches them from the ball table.',
-  },
-  {
-    cast: 'daisy',
-    tile: [18, 10],
-    facing: 'west',
-    name: 'DAISY',
-    line: 'Grandpa never stops working. You two have that in common!',
-  },
-];
+export const FURNITURE_CLEARANCE = 0.34;
+
+/**
+ * How much to nudge a character away from any solid tile it is pressed against.
+ *
+ * Applied to the drawn position only - the tile a character logically occupies
+ * never changes, so pathfinding, station slots and interaction ranges are all
+ * untouched. Returns [0, 0] out in the open, which is the common case.
+ */
+export function clearanceOffset(
+  wx: number,
+  wz: number,
+  clearance = FURNITURE_CLEARANCE,
+): [number, number] {
+  const [tx, ty] = worldToTile(wx, wz);
+  const [cx, cz] = tileToWorld(tx, ty);
+
+  // Position within the tile, each in -0.5..0.5.
+  const fx = wx - cx;
+  const fz = wz - cz;
+
+  let ox = 0;
+  let oz = 0;
+
+  const toEast = 0.5 - fx;
+  if (toEast < clearance && !isWalkable(tx + 1, ty)) ox -= clearance - toEast;
+  const toWest = 0.5 + fx;
+  if (toWest < clearance && !isWalkable(tx - 1, ty)) ox += clearance - toWest;
+
+  const toSouth = 0.5 - fz;
+  if (toSouth < clearance && !isWalkable(tx, ty + 1)) oz -= clearance - toSouth;
+  const toNorth = 0.5 + fz;
+  if (toNorth < clearance && !isWalkable(tx, ty - 1)) oz += clearance - toNorth;
+
+  return [ox, oz];
+}
