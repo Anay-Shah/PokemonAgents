@@ -13,35 +13,84 @@ import type { Activity } from './types.js';
  * so a given session always sends out the same Pokemon for the same job.
  */
 
+/**
+ * Elemental typing, in the Kanto sense - only the types this roster actually
+ * uses are listed.
+ *
+ * It is here rather than on the client because it is part of what a species
+ * *is*, and because a map can then say "water types belong at the fountain"
+ * without either side inventing its own table of who is what.
+ */
+export type PokemonType =
+  | 'normal'
+  | 'fire'
+  | 'water'
+  | 'grass'
+  | 'electric'
+  | 'ice'
+  | 'fighting'
+  | 'poison'
+  | 'ground'
+  | 'flying'
+  | 'psychic'
+  | 'ghost'
+  | 'steel';
+
 export interface SpeciesEntry {
   /** National Dex number - also the sprite filename. */
   dex: number;
   name: string;
+  /** Primary type first. A map matches them in that order. */
+  types: PokemonType[];
 }
 
-const mon = (dex: number, name: string): SpeciesEntry => ({ dex, name });
+const mon = (dex: number, name: string, types: PokemonType[]): SpeciesEntry => ({
+  dex,
+  name,
+  types,
+});
 
 /** The primary session's team. */
 const ASH_TEAM: Partial<Record<Activity, SpeciesEntry>> = {
-  reading: mon(25, 'PIKACHU'),
-  editing: mon(6, 'CHARIZARD'),
-  bash: mon(9, 'BLASTOISE'),
-  web: mon(3, 'VENUSAUR'),
-  git: mon(94, 'GENGAR'),
-  thinking: mon(131, 'LAPRAS'),
+  reading: mon(25, 'PIKACHU', ['electric']),
+  editing: mon(6, 'CHARIZARD', ['fire', 'flying']),
+  bash: mon(9, 'BLASTOISE', ['water']),
+  web: mon(3, 'VENUSAUR', ['grass', 'poison']),
+  git: mon(94, 'GENGAR', ['ghost', 'poison']),
+  thinking: mon(131, 'LAPRAS', ['water', 'ice']),
   // Ash's Squirtle, of Squirtle Squad fame - fitting for calling in help.
-  spawning: mon(7, 'SQUIRTLE'),
+  spawning: mon(7, 'SQUIRTLE', ['water']),
 };
 
 /** Everyone else. Themed to the work, varied so several readers don't match. */
 const ACTIVITY_POOLS: Partial<Record<Activity, SpeciesEntry[]>> = {
-  reading: [mon(65, 'ALAKAZAM'), mon(64, 'KADABRA'), mon(122, 'MR. MIME')],
-  editing: [mon(66, 'MACHOP'), mon(67, 'MACHOKE'), mon(68, 'MACHAMP')],
-  bash: [mon(4, 'CHARMANDER'), mon(126, 'MAGMAR'), mon(77, 'PONYTA')],
-  web: [mon(137, 'PORYGON'), mon(81, 'MAGNEMITE'), mon(82, 'MAGNETON')],
-  git: [mon(113, 'CHANSEY'), mon(121, 'STARMIE')],
-  thinking: [mon(63, 'ABRA'), mon(79, 'SLOWPOKE'), mon(96, 'DROWZEE')],
-  spawning: [mon(133, 'EEVEE'), mon(16, 'PIDGEY')],
+  reading: [
+    mon(65, 'ALAKAZAM', ['psychic']),
+    mon(64, 'KADABRA', ['psychic']),
+    mon(122, 'MR. MIME', ['psychic']),
+  ],
+  editing: [
+    mon(66, 'MACHOP', ['fighting']),
+    mon(67, 'MACHOKE', ['fighting']),
+    mon(68, 'MACHAMP', ['fighting']),
+  ],
+  bash: [
+    mon(4, 'CHARMANDER', ['fire']),
+    mon(126, 'MAGMAR', ['fire']),
+    mon(77, 'PONYTA', ['fire']),
+  ],
+  web: [
+    mon(137, 'PORYGON', ['normal']),
+    mon(81, 'MAGNEMITE', ['electric', 'steel']),
+    mon(82, 'MAGNETON', ['electric', 'steel']),
+  ],
+  git: [mon(113, 'CHANSEY', ['normal']), mon(121, 'STARMIE', ['water', 'psychic'])],
+  thinking: [
+    mon(63, 'ABRA', ['psychic']),
+    mon(79, 'SLOWPOKE', ['water', 'psychic']),
+    mon(96, 'DROWZEE', ['psychic']),
+  ],
+  spawning: [mon(133, 'EEVEE', ['normal']), mon(16, 'PIDGEY', ['normal', 'flying'])],
 };
 
 /**
