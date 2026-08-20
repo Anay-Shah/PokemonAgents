@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { AgentState, ToolEvent } from '@pokelab/shared';
+import { DEFAULT_MAP_ID, type MapId } from '../lab/maps/index.js';
 
 /**
  * Two kinds of state live here, deliberately separated:
@@ -9,6 +10,22 @@ import type { AgentState, ToolEvent } from '@pokelab/shared';
  * - the subscribable store holds things the React overlay renders from (the
  *   agent roster, the activity feed, the open dialogue).
  */
+
+/**
+ * Where the camera stands.
+ *
+ * Cycled with F5 the way Minecraft does it, or picked directly with 1-4. It
+ * lives here rather than in `LabRenderer` only so the overlay can name the mode
+ * without importing the 3D scene.
+ */
+export type ViewMode = 'first' | 'third' | 'front' | 'orbit';
+
+export const VIEW_LABEL: Record<ViewMode, string> = {
+  first: 'FIRST PERSON',
+  third: 'THIRD PERSON',
+  front: 'FRONT VIEW',
+  orbit: 'FREE ORBIT',
+};
 
 export interface LiveState {
   /** Player trainer position in world space. */
@@ -22,6 +39,10 @@ export interface LiveState {
   nearbyLabel: string | null;
   /** Camera follows the trainer when true, free-orbits the lab when false. */
   followPlayer: boolean;
+  /** Which perspective the camera is in. The follow modes always track. */
+  viewMode: ViewMode;
+  /** `performance.now()` of the last change, so the overlay can flash it. */
+  viewModeChangedAt: number;
   /** Live world positions of every character, for proximity checks. */
   positions: Map<string, { x: number; z: number; label: string }>;
 }
@@ -34,6 +55,8 @@ export const live: LiveState = {
   nearbyId: null,
   nearbyLabel: null,
   followPlayer: true,
+  viewMode: 'orbit',
+  viewModeChangedAt: 0,
   positions: new Map(),
 };
 
@@ -50,6 +73,11 @@ export interface StoreState {
   selectedId: string | null;
   /** Trainer ids currently showing a badge-earned celebration. */
   celebrating: Set<string>;
+  /**
+   * Which map the session is being drawn in. Purely a view choice - it changes
+   * nothing about what is observed or reported.
+   */
+  mapId: MapId;
 }
 
 const FEED_LIMIT = 40;
@@ -61,6 +89,7 @@ let state: StoreState = {
   dialogue: null,
   selectedId: null,
   celebrating: new Set(),
+  mapId: DEFAULT_MAP_ID,
 };
 
 const listeners = new Set<() => void>();
@@ -140,5 +169,16 @@ export const actions = {
 
   select(id: string | null): void {
     set({ selectedId: id });
+  },
+
+  /**
+   * Switch maps.
+   *
+   * `LabScene` watches this and rebuilds the renderer, which is what actually
+   * moves everyone: the roster, the feed and the badges are untouched.
+   */
+  setMap(mapId: MapId): void {
+    if (mapId === state.mapId) return;
+    set({ mapId, dialogue: null });
   },
 };

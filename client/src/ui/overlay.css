@@ -398,7 +398,8 @@
 
 .minimap {
   right: 12px;
-  bottom: 60px;
+  /* Clears the key legend below it, which is taller now that it is legible. */
+  bottom: 100px;
   padding: 8px;
   line-height: 0;
 }
@@ -464,16 +465,82 @@
   padding: 8px 14px;
 }
 
+/* The perspective flash, centred under the top bar for a moment after F5. */
+.viewmode {
+  left: 50%;
+  top: 96px;
+  transform: translateX(-50%);
+  font-size: 8px;
+  padding: 7px 14px;
+  color: var(--frlg-blue);
+  z-index: 5;
+}
+
 .prompt b {
   color: var(--frlg-red);
 }
 
+/* ---------------- map switch ---------------- */
+
+/* Centred at the top, between the title box and the activity feed. */
+.mapswitch {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  z-index: 4;
+}
+
+.mapswitch__option {
+  font: inherit;
+  font-size: 8px;
+  text-transform: inherit;
+  padding: 6px 12px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: #7d8a92;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mapswitch__option:hover {
+  color: var(--frlg-text);
+}
+
+/* The selected map gets the same gold frame the selected party slot uses. */
+.mapswitch__option.is-active {
+  color: var(--frlg-blue);
+  border-color: var(--frlg-yellow);
+  background: #fff9e6;
+}
+
+/* ---------------- key legend ---------------- */
+
+/*
+ * Sized up from 6px, which was unreadable at anything but a very close zoom.
+ * Laid out as separate key/action pairs rather than one dot-separated string so
+ * the keys themselves can carry the emphasis.
+ */
 .overlay__help {
   right: 12px;
   bottom: 12px;
-  font-size: 6px;
-  padding: 7px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  max-width: 340px;
+  font-size: 9px;
+  line-height: 1.6;
+  padding: 10px 14px;
   color: #7d8a92;
+}
+
+.overlay__help b {
+  color: var(--frlg-blue);
+  font-weight: normal;
 }
 
 @media (max-width: 1180px) {
