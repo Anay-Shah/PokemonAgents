@@ -1,12 +1,27 @@
 import * as THREE from 'three';
 import { activeTeam, type AgentState, type Activity } from '@pokelab/shared';
-import { isWalkable, tileToWorld, worldToTile } from './labMap.js';
+import {
+  allowsFlight,
+  clearanceOffset,
+  isWalkable,
+  tileToWorld,
+  worldToTile,
+} from './labMap.js';
 import { findPath, type Tile } from './pathfinding.js';
-import { claimHome, claimSlot, releaseAllSlots, releaseHome, releaseSlot } from './stations.js';
+import {
+  claimHome,
+  claimSlot,
+  landmarkFor,
+  releaseAllSlots,
+  releaseHome,
+  releaseSlot,
+  type Landmark,
+} from './stations.js';
 import { pokemonWalkerTexture } from './pokemonTextures.js';
 import {
   Billboard,
   getAlertTexture,
+  getConfusionTexture,
   getMarkerTexture,
   getSleepTexture,
 } from './sprites.js';
@@ -50,9 +65,34 @@ const SEND_TIME = 0.35;
 const RECALL_TIME = 0.28;
 /** How dim a sleeping Pokemon looks, so awake ones read as the active ones. */
 const ASLEEP_TINT = 0.72;
+/**
+ * How long a Pokemon looks confused after its work errors.
+ *
+ * Short on purpose: this marks the moment a tool call failed, not a state the
+ * session is stuck in. Long enough to catch out of the corner of your eye,
+ * short enough that a lab full of "?" bubbles means something is really wrong.
+ */
+const CONFUSION_MS = 5_000;
 
 /** Sprite frames per tile travelled. Sets the walk cadence for every speed. */
 const STEPS_PER_TILE = 4;
+
+/**
+ * Flight, for the Pokemon that have no business walking anywhere.
+ *
+ * There is no flying sprite sheet - the HGSS overworld sheets are all walk
+ * cycles - so a flying type flies by being lifted off the ground, circling its
+ * landmark instead of standing at a wall, and playing its walk cycle fast
+ * enough to read as wingbeats. The shadow stays on the ground and shrinks,
+ * which is what actually sells the height.
+ */
+const FLIGHT_SPEED = 3.0;
+/** Wing frames per second while airborne, independent of ground pace. */
+const FLAP_RATE = 7;
+/** How fast it climbs and descends, as a fraction of the gap per second. */
+const CLIMB_EASE = 1.6;
+/** Height above which the sprite is treated as clear of everything below it. */
+const AIRBORNE_ABOVE = 0.6;
 
 /** How far from its post a working Pokemon will wander, in tiles. */
 const WANDER_RADIUS = 2;
@@ -64,8 +104,18 @@ interface Mon {
   activity: Activity;
   billboard: Billboard;
   sleep: THREE.Mesh;
+  /** The "?" bubble shown when this station's last tool call errored. */
+  confusion: THREE.Mesh;
   x: number;
   z: number;
+  /**
+   * Where the sprite is actually drawn: `x`/`z` nudged clear of any furniture
+   * it is standing against. The tile it occupies never moves.
+   */
+  drawX: number;
+  drawZ: number;
+  /** True while its station's work is in an errored state. */
+  confused: boolean;
   path: Tile[];
   /** The station tile this Pokemon is assigned to and returns to when idle. */
   post: Tile;
@@ -73,6 +123,14 @@ interface Mon {
   wanderAt: number;
   /** True while ambling around the station rather than travelling to it. */
   strolling: boolean;
+  /** Flying types circle their landmark instead of standing at it. */
+  flying: boolean;
+  /** What to circle, in world space, or null if there is nothing to circle. */
+  circle: { x: number; z: number; radius: number; altitude: number } | null;
+  /** Where it is around that circle, in radians. */
+  flightPhase: number;
+  /** Current height off the ground, eased toward the cruise or toward zero. */
+  altitude: number;
   walkPhase: number;
   idlePhase: number;
   hopPhase: number;
@@ -105,7 +163,7 @@ export class TrainerActor {
   private markerPhase = Math.random() * Math.PI * 2;
 
   constructor(private agent: AgentState) {
-    const home = claimHome(agent.id);
+    const home = claimHome(agent.id, agent.isPrimary);
     [this.homeX, this.homeZ] = tileToWorld(home[0], home[1]);
 
     this.trainerSheet = getTrainerSheet(agent.trainerLook);
@@ -173,19 +231,39 @@ export class TrainerActor {
     sleep.visible = false;
     this.group.add(sleep);
 
+    const confusion = makeOverheadSprite(getConfusionTexture(), 0.6);
+    confusion.position.y = MON_HEIGHT + 0.4;
+    confusion.visible = false;
+    this.group.add(confusion);
+
     const from = worldToTile(this.homeX, this.homeZ);
-    const slot = claimSlot(this.slotOwner(activity), activity, from);
+    const slot = claimSlot(this.slotOwner(activity), activity, from, species.types);
+
+    // Where it stands is the map's business; whether it stands at all is the
+    // species'. A flying type is given the same post - so it is still posted to
+    // the right landmark, and still answers when you walk up to it - but it
+    // circles the place rather than queueing at its wall.
+    const flying = allowsFlight() && species.types.includes('flying');
+    const landmark = flying ? landmarkFor(activity, species.types) : null;
 
     this.mons.set(activity, {
       activity,
       billboard,
       sleep,
+      confusion,
       x: this.homeX,
       z: this.homeZ,
+      drawX: this.homeX,
+      drawZ: this.homeZ,
+      confused: false,
       path: slot ? findPath(from, slot.tile) : [],
       post: slot ? slot.tile : from,
       wanderAt: performance.now() + randomBetween(WANDER_MIN_MS, WANDER_MAX_MS),
       strolling: false,
+      flying,
+      circle: landmark ? circleFor(landmark) : null,
+      flightPhase: Math.random() * Math.PI * 2,
+      altitude: 0,
       walkPhase: 0,
       idlePhase: Math.random() * Math.PI * 2,
       hopPhase: Math.random() * Math.PI * 2,
@@ -222,10 +300,25 @@ export class TrainerActor {
     if (!mon) return;
     mon.recalling = true;
     mon.sleep.visible = false;
+    mon.confusion.visible = false;
+    mon.confused = false;
     this.retiring.push(mon);
     this.mons.delete(activity);
     releaseSlot(this.slotOwner(activity));
     live.positions.delete(this.monKey(activity));
+  }
+
+  /**
+   * The station whose last tool call failed, while that is still recent.
+   *
+   * Read every frame rather than latched in `applyState`, because the bubble
+   * has to expire on its own without another update from the server arriving.
+   */
+  private confusedActivity(): Activity | null {
+    const { lastErrorAt, lastErrorActivity } = this.agent;
+    if (!lastErrorAt || !lastErrorActivity) return null;
+    if (Date.now() - lastErrorAt > CONFUSION_MS) return null;
+    return lastErrorActivity;
   }
 
   /** One trainer holds several station slots, so keys include the work. */
@@ -259,11 +352,16 @@ export class TrainerActor {
       faceCameraY(this.alert, camera, this.homeX, this.homeZ);
     }
 
+    const confusedActivity = this.confusedActivity();
+
     for (const mon of this.mons.values()) {
+      mon.confused = mon.activity === confusedActivity;
       this.updateMon(mon, delta, camera, cameraYaw);
+      // The drawn position, not the logical one, so walking up to a Pokemon
+      // standing off a bookcase matches where you can see it.
       live.positions.set(this.monKey(mon.activity), {
-        x: mon.x,
-        z: mon.z,
+        x: mon.drawX,
+        z: mon.drawZ,
         label: monLabel(this.agent, mon.activity),
       });
     }
@@ -272,8 +370,9 @@ export class TrainerActor {
       const mon = this.retiring[i];
       this.updateMon(mon, delta, camera, cameraYaw);
       if (mon.recallT >= 1) {
-        this.group.remove(mon.billboard.group, mon.sleep);
+        this.group.remove(mon.billboard.group, mon.sleep, mon.confusion);
         disposeSprite(mon.sleep);
+        disposeSprite(mon.confusion);
         mon.billboard.dispose();
         this.retiring.splice(i, 1);
       }
@@ -353,11 +452,17 @@ export class TrainerActor {
       mon.billboard.setTint(shade, shade, mon.awake ? 1 : ASLEEP_TINT + 0.06);
     }
 
-    if (!mon.recalling && mon.path.length === 0 && mon.sendT >= 1) {
+    // A flying type is settled the moment it is out of the ball: it never walks
+    // anywhere, so it never asks for a next move.
+    const flying = mon.flying && !mon.recalling && mon.sendT >= 1;
+
+    if (!flying && !mon.recalling && mon.path.length === 0 && mon.sendT >= 1) {
       this.decideNextMove(mon);
     }
 
-    if (!mon.recalling && mon.path.length > 0) {
+    if (flying) {
+      this.updateFlight(mon, delta, cameraYaw);
+    } else if (!mon.recalling && mon.path.length > 0) {
       const step = (mon.strolling ? MON_STROLL_SPEED : MON_SPEED) * delta;
       const [tx, tz] = tileToWorld(mon.path[0][0], mon.path[0][1]);
       const dx = tx - mon.x;
@@ -396,18 +501,40 @@ export class TrainerActor {
     }
 
     // Real walk frames do the work now, so nothing here fakes motion. Standing
-    // Pokemon hold the first frame of whichever way they are facing.
-    const walking = !mon.recalling && mon.path.length > 0;
-    const { frame, flip } = walkerFrameFor(mon.facing, walking ? mon.walkPhase : null);
+    // Pokemon hold the first frame of whichever way they are facing; an
+    // airborne one runs the same cycle continuously, as wingbeats.
+    const moving = (!mon.recalling && mon.path.length > 0) || (flying && mon.awake);
+    const { frame, flip } = walkerFrameFor(mon.facing, moving ? mon.walkPhase : null);
     mon.billboard.setFrame(frame, flip, WALKER_FRAME_COUNT);
 
-    // The billboard lives under the trainer group, so place it in local space.
-    const localX = mon.x - this.homeX;
-    const localZ = mon.z - this.homeZ;
-    mon.billboard.setPosition(localX, localZ);
-    mon.billboard.faceCamera(camera, mon.x, mon.z);
+    // Held clear of anything solid it is standing against, so the sprite never
+    // reads as being inside the furniture it is working at. Skipped once it is
+    // properly off the ground: up there it is over the furniture, not beside it.
+    const [offsetX, offsetZ] =
+      mon.altitude > AIRBORNE_ABOVE ? [0, 0] : clearanceOffset(mon.x, mon.z);
+    mon.drawX = mon.x + offsetX;
+    mon.drawZ = mon.z + offsetZ;
 
-    const dozing = !mon.awake && !mon.recalling && mon.path.length === 0 && mon.sendT >= 1;
+    // The billboard lives under the trainer group, so place it in local space.
+    const localX = mon.drawX - this.homeX;
+    const localZ = mon.drawZ - this.homeZ;
+    mon.billboard.setPosition(localX, localZ);
+    mon.billboard.faceCamera(camera, mon.drawX, mon.drawZ);
+
+    const settled = !mon.recalling && mon.sendT >= 1;
+    const confused = mon.confused && settled;
+    mon.confusion.visible = confused;
+    if (confused) {
+      mon.confusion.position.set(
+        localX + 0.45,
+        MON_HEIGHT + 0.4 + Math.sin(mon.idlePhase * 2.2) * 0.09,
+        localZ,
+      );
+      faceCameraY(mon.confusion, camera, mon.drawX, mon.drawZ);
+    }
+
+    // One bubble at a time: a confused Pokemon is awake enough to look puzzled.
+    const dozing = !mon.awake && !confused && settled && mon.path.length === 0;
     mon.sleep.visible = dozing;
     if (dozing) {
       mon.sleep.position.set(
@@ -415,8 +542,64 @@ export class TrainerActor {
         MON_HEIGHT + 0.35 + Math.sin(mon.idlePhase * 1.6) * 0.07,
         localZ,
       );
-      faceCameraY(mon.sleep, camera, mon.x, mon.z);
+      faceCameraY(mon.sleep, camera, mon.drawX, mon.drawZ);
     }
+  }
+
+  /**
+   * Circles a flying type around its landmark, or brings it in to land.
+   *
+   * Awake, it flies a lap of whatever it was posted to - the Burned Tower for
+   * Charizard, the Bell Tower for anything else on the wing - at a height and
+   * radius the landmark itself decides, so it clears the building it is
+   * circling without either being hard-coded. Asleep, it glides back to its
+   * post and settles, because a dozing Pokemon should be somewhere you can walk
+   * up to it.
+   *
+   * No pathfinding at any point: it is flying, and walls are not its problem.
+   */
+  private updateFlight(mon: Mon, delta: number, cameraYaw: number): void {
+    mon.path.length = 0;
+
+    const [postX, postZ] = tileToWorld(mon.post[0], mon.post[1]);
+    let targetX = postX;
+    let targetZ = postZ;
+    let wantAltitude = 0;
+
+    if (mon.awake && mon.circle) {
+      // Angular speed from the radius, so a lap of the Bell Tower is flown at
+      // the same pace as a lap of anything smaller.
+      mon.flightPhase += (FLIGHT_SPEED / mon.circle.radius) * delta;
+      targetX = mon.circle.x + Math.cos(mon.flightPhase) * mon.circle.radius;
+      targetZ = mon.circle.z + Math.sin(mon.flightPhase) * mon.circle.radius;
+      wantAltitude = mon.circle.altitude;
+    } else if (mon.awake) {
+      // Nothing to circle: hover over the post instead of standing on it.
+      wantAltitude = MON_HEIGHT * 0.8;
+    }
+
+    const dx = targetX - mon.x;
+    const dz = targetZ - mon.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.001) {
+      const move = Math.min(FLIGHT_SPEED * delta, dist);
+      mon.x += (dx / dist) * move;
+      mon.z += (dz / dist) * move;
+      if (dist > 0.08) mon.facing = facingFor(dx / dist, dz / dist, cameraYaw);
+    }
+
+    mon.altitude += (wantAltitude - mon.altitude) * Math.min(1, delta * CLIMB_EASE);
+    mon.idlePhase += delta * 2;
+    if (mon.awake) mon.walkPhase += delta * FLAP_RATE;
+
+    const airborne = mon.altitude > AIRBORNE_ABOVE;
+    mon.billboard.setLift(mon.altitude + Math.sin(mon.idlePhase) * (airborne ? 0.14 : 0.04));
+    // After setLift, not before: setting the lift recomputes the transform and
+    // takes the shadow's scale with it.
+    mon.billboard.setShadow(
+      Math.max(0.35, 1 - mon.altitude * 0.07),
+      Math.max(0.12, 0.5 - mon.altitude * 0.045),
+    );
   }
 
   dispose(): void {
@@ -429,6 +612,7 @@ export class TrainerActor {
       live.positions.delete(this.monKey(mon.activity));
       mon.billboard.dispose();
       disposeSprite(mon.sleep);
+      disposeSprite(mon.confusion);
     }
     this.mons.clear();
     this.retiring.length = 0;
@@ -445,6 +629,17 @@ export class TrainerActor {
 function monLabel(agent: AgentState, activity: Activity): string {
   const member = activeTeam(agent).find((m) => m.activity === activity);
   return member ? member.species.name : 'POKéMON';
+}
+
+/** A landmark's tile-space circle, in the world space the actors move in. */
+function circleFor(landmark: Landmark): {
+  x: number;
+  z: number;
+  radius: number;
+  altitude: number;
+} {
+  const [x, z] = tileToWorld(landmark.cx, landmark.cy);
+  return { x, z, radius: landmark.radius, altitude: landmark.altitude };
 }
 
 function randomBetween(min: number, max: number): number {
