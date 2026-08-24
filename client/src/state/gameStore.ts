@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { AgentState, ToolEvent } from '@pokelab/shared';
+import type { AgentState, ToolEvent, AgentDialogue, RunProgressMessage } from '@pokelab/shared';
 import { DEFAULT_MAP_ID, type MapId } from '../lab/maps/index.js';
 
 /**
@@ -11,13 +11,6 @@ import { DEFAULT_MAP_ID, type MapId } from '../lab/maps/index.js';
  *   agent roster, the activity feed, the open dialogue).
  */
 
-/**
- * Where the camera stands.
- *
- * Cycled with F5 the way Minecraft does it, or picked directly with 1-4. It
- * lives here rather than in `LabRenderer` only so the overlay can name the mode
- * without importing the 3D scene.
- */
 export type ViewMode = 'first' | 'third' | 'front' | 'orbit';
 
 export const VIEW_LABEL: Record<ViewMode, string> = {
@@ -28,22 +21,15 @@ export const VIEW_LABEL: Record<ViewMode, string> = {
 };
 
 export interface LiveState {
-  /** Player trainer position in world space. */
   playerX: number;
   playerZ: number;
-  /** 0 down, 1 left, 2 right, 3 up. */
   playerFacing: 0 | 1 | 2 | 3;
   playerMoving: boolean;
-  /** Id of the agent or NPC currently within interaction range, if any. */
   nearbyId: string | null;
   nearbyLabel: string | null;
-  /** Camera follows the trainer when true, free-orbits the lab when false. */
   followPlayer: boolean;
-  /** Which perspective the camera is in. The follow modes always track. */
   viewMode: ViewMode;
-  /** `performance.now()` of the last change, so the overlay can flash it. */
   viewModeChangedAt: number;
-  /** Live world positions of every character, for proximity checks. */
   positions: Map<string, { x: number; z: number; label: string }>;
 }
 
@@ -65,22 +51,113 @@ export interface Dialogue {
   lines: string[];
 }
 
+/**
+ * One workspace tab in the chalkboard control panel.
+ *
+ * Each tab represents a project directory. Tasks submitted from a tab run
+ * `claude -p` in that directory; stdout streams into the tab's own log.
+ */
+export interface WorkspaceTab {
+  id: string;
+  /** Editable display name, defaulting to the basename of `cwd`. */
+  label: string;
+  /** Absolute path this tab operates in. */
+  cwd: string;
+  /** The run currently attached to this tab, if any. */
+  activeRunId: string | null;
+  /** Last 200 stdout lines from the active (or most recent) run. */
+  runLog: string[];
+  /** True once the run has completed or been stopped. */
+  isDone: boolean;
+}
+
+const STORAGE_KEY = 'pokelab-tabs';
+const LOG_LIMIT = 200;
+
+/** Restore tabs from localStorage. Returns null if missing or malformed. */
+function loadTabs(): { tabs: WorkspaceTab[]; activeTabId: string | null } | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !Array.isArray((parsed as Record<string, unknown>).tabs)
+    )
+      return null;
+    return parsed as { tabs: WorkspaceTab[]; activeTabId: string | null };
+  } catch {
+    return null;
+  }
+}
+
+function saveTabs(tabs: WorkspaceTab[], activeTabId: string | null): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ tabs, activeTabId }));
+  } catch {
+    /* storage full or unavailable */
+  }
+}
+
+function makeTab(cwd: string): WorkspaceTab {
+  return {
+    id: crypto.randomUUID(),
+    label: cwd.split('/').filter(Boolean).pop() ?? cwd,
+    cwd,
+    activeRunId: null,
+    runLog: [],
+    isDone: false,
+  };
+}
+
+/** Restore tabs from localStorage, stripping per-run runtime state. */
+function initTabs(): { tabs: WorkspaceTab[]; activeTabId: string | null } {
+  const saved = loadTabs();
+  if (saved && saved.tabs.length > 0) {
+    // Clear runtime-only state that shouldn't persist across page loads.
+    const tabs = saved.tabs.map((t) => ({
+      ...t,
+      activeRunId: null,
+      runLog: [],
+      isDone: false,
+    }));
+    const activeTabId =
+      saved.activeTabId && tabs.some((t) => t.id === saved.activeTabId)
+        ? saved.activeTabId
+        : tabs[0].id;
+    return { tabs, activeTabId };
+  }
+  // First load: create a placeholder tab; cwd is set to server default once
+  // the client fetches /api/fs/root.
+  const defaultTab = makeTab('/');
+  return { tabs: [defaultTab], activeTabId: defaultTab.id };
+}
+
 export interface StoreState {
   agents: Map<string, AgentState>;
   feed: ToolEvent[];
   connected: boolean;
   dialogue: Dialogue | null;
   selectedId: string | null;
-  /** Trainer ids currently showing a badge-earned celebration. */
   celebrating: Set<string>;
-  /**
-   * Which map the session is being drawn in. Purely a view choice - it changes
-   * nothing about what is observed or reported.
-   */
   mapId: MapId;
+  agentDialogues: AgentDialogue[];
+  /** True while the chalkboard control panel is open. */
+  chalkboardOpen: boolean;
+  /** Workspace tabs in the chalkboard panel. */
+  tabs: WorkspaceTab[];
+  activeTabId: string | null;
+  /**
+   * Maps runId → tabId so incoming `runProgress` WebSocket messages can be
+   * routed to the correct tab without scanning the whole tab list each time.
+   */
+  runIdToTabId: Map<string, string>;
 }
 
 const FEED_LIMIT = 40;
+
+const { tabs: initialTabs, activeTabId: initialActiveTabId } = initTabs();
 
 let state: StoreState = {
   agents: new Map(),
@@ -90,6 +167,11 @@ let state: StoreState = {
   selectedId: null,
   celebrating: new Set(),
   mapId: DEFAULT_MAP_ID,
+  agentDialogues: [],
+  chalkboardOpen: false,
+  tabs: initialTabs,
+  activeTabId: initialActiveTabId,
+  runIdToTabId: new Map(),
 };
 
 const listeners = new Set<() => void>();
@@ -103,11 +185,6 @@ export function getState(): StoreState {
   return state;
 }
 
-/**
- * The overlay re-renders on any store change. At this scale - a few dozen
- * agents updating about once a second - that is cheaper than the bookkeeping a
- * selector-based store would need, and the 3D scene reads from `live` instead.
- */
 export function useStore(): StoreState {
   return useSyncExternalStore(subscribe, getState, getState);
 }
@@ -115,6 +192,10 @@ export function useStore(): StoreState {
 function set(patch: Partial<StoreState>): void {
   state = { ...state, ...patch };
   for (const fn of listeners) fn();
+  // Persist tab layout whenever it changes.
+  if (patch.tabs !== undefined || patch.activeTabId !== undefined) {
+    saveTabs(state.tabs, state.activeTabId);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -147,7 +228,6 @@ export const actions = {
     set({ feed: [event, ...state.feed].slice(0, FEED_LIMIT) });
   },
 
-  /** Highlight a trainer briefly when they earn a badge. */
   celebrate(id: string): void {
     const celebrating = new Set(state.celebrating);
     celebrating.add(id);
@@ -171,14 +251,105 @@ export const actions = {
     set({ selectedId: id });
   },
 
-  /**
-   * Switch maps.
-   *
-   * `LabScene` watches this and rebuilds the renderer, which is what actually
-   * moves everyone: the roster, the feed and the badges are untouched.
-   */
   setMap(mapId: MapId): void {
     if (mapId === state.mapId) return;
     set({ mapId, dialogue: null });
+  },
+
+  openChalkboard(): void {
+    set({ chalkboardOpen: true });
+  },
+
+  closeChalkboard(): void {
+    set({ chalkboardOpen: false });
+  },
+
+  /* ---------------------------------------------------------------- */
+  /* Tab management                                                    */
+  /* ---------------------------------------------------------------- */
+
+  /** Add a new tab. If cwd is omitted it clones the active tab's cwd. */
+  addTab(cwd?: string): void {
+    const activeCwd =
+      cwd ?? state.tabs.find((t) => t.id === state.activeTabId)?.cwd ?? '/';
+    const tab = makeTab(activeCwd);
+    const tabs = [...state.tabs, tab];
+    set({ tabs, activeTabId: tab.id });
+  },
+
+  closeTab(id: string): void {
+    const tabs = state.tabs.filter((t) => t.id !== id);
+    if (tabs.length === 0) {
+      // Always keep at least one tab.
+      const fresh = makeTab('/');
+      set({ tabs: [fresh], activeTabId: fresh.id });
+      return;
+    }
+    let activeTabId = state.activeTabId;
+    if (activeTabId === id) {
+      const idx = state.tabs.findIndex((t) => t.id === id);
+      activeTabId = (tabs[idx] ?? tabs[idx - 1])?.id ?? tabs[0].id;
+    }
+    set({ tabs, activeTabId });
+  },
+
+  setActiveTab(id: string): void {
+    if (state.tabs.some((t) => t.id === id)) set({ activeTabId: id });
+  },
+
+  setTabCwd(id: string, cwd: string): void {
+    const tabs = state.tabs.map((t) =>
+      t.id !== id
+        ? t
+        : {
+            ...t,
+            cwd,
+            label: cwd.split('/').filter(Boolean).pop() ?? cwd,
+          },
+    );
+    set({ tabs });
+  },
+
+  setTabLabel(id: string, label: string): void {
+    const tabs = state.tabs.map((t) => (t.id !== id ? t : { ...t, label }));
+    set({ tabs });
+  },
+
+  /** Call this when a run starts so progress messages route to the right tab. */
+  setTabRunId(tabId: string, runId: string): void {
+    const runIdToTabId = new Map(state.runIdToTabId);
+    runIdToTabId.set(runId, tabId);
+    const tabs = state.tabs.map((t) =>
+      t.id !== tabId
+        ? t
+        : { ...t, activeRunId: runId, runLog: [], isDone: false },
+    );
+    set({ tabs, runIdToTabId });
+  },
+
+  /** Route a stdout line to the correct tab. */
+  pushRunProgress(msg: RunProgressMessage): void {
+    const tabId = state.runIdToTabId.get(msg.runId);
+    if (!tabId) return;
+    const tabs = state.tabs.map((t) => {
+      if (t.id !== tabId) return t;
+      const runLog = [...t.runLog, msg.line].slice(-LOG_LIMIT);
+      const isDone = msg.done === true;
+      return { ...t, runLog, isDone, activeRunId: isDone ? t.activeRunId : t.activeRunId };
+    });
+    set({ tabs });
+  },
+
+  pushDialogue(dialogue: AgentDialogue): void {
+    set({
+      agentDialogues: [dialogue, ...state.agentDialogues].slice(0, FEED_LIMIT),
+    });
+  },
+
+  /** Set the cwd of the first (default) tab to the server's process.cwd(). */
+  setDefaultCwd(cwd: string): void {
+    if (state.tabs.length !== 1 || state.tabs[0].cwd !== '/') return;
+    const tabs = [{ ...state.tabs[0], cwd, label: cwd.split('/').filter(Boolean).pop() ?? cwd }];
+    set({ tabs });
   },
 };
