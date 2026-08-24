@@ -7,6 +7,9 @@ import { AgentStateManager } from './state/agentStateManager.js';
 import { ClaudeWatcher } from './watchers/claudeWatcher.js';
 import { SessionRegistry } from './watchers/sessionRegistry.js';
 import { hooksRoute } from './routes/hooks.js';
+import { orchestrateRoute } from './routes/orchestrate.js';
+import { fsRoute } from './routes/fs.js';
+import { AgentOrchestrator } from './orchestrator/agentOrchestrator.js';
 import { startFakeAgents } from './mock/fakeAgents.js';
 
 const PORT = Number(process.env.POKELAB_PORT ?? 4444);
@@ -18,14 +21,20 @@ agents.start();
 const app = new Hono();
 app.use('*', cors());
 
+const orchestrator = new AgentOrchestrator();
+
 app.get('/api/health', (c) => c.json({ ok: true, demo: DEMO }));
 app.get('/api/agents', (c) => c.json({ agents: agents.list() }));
 app.route('/hooks', hooksRoute(agents));
+app.route('/api/orchestrate', orchestrateRoute(orchestrator));
+app.route('/api/fs', fsRoute());
 
 const server = serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`\n  PokeLab server  →  http://localhost:${info.port}`);
   console.log(`  WebSocket       →  ws://localhost:${info.port}/ws`);
   console.log(`  Hook endpoint   →  http://localhost:${info.port}/hooks/claude`);
+  console.log(`  Orchestrator    →  http://localhost:${info.port}/api/orchestrate`);
+  console.log(`  Filesystem      →  http://localhost:${info.port}/api/fs`);
 });
 
 /* ------------------------------------------------------------------ */
@@ -65,6 +74,10 @@ agents.on('update', (agent) => broadcast({ type: 'update', agent }));
 agents.on('event', (event) => broadcast({ type: 'event', event }));
 agents.on('despawn', (id) => broadcast({ type: 'despawn', id }));
 agents.on('badge', (e) => broadcast({ type: 'badge', ...e }));
+orchestrator.on('dialogue', (dialogue) =>
+  broadcast({ type: 'dialogue', dialogue }),
+);
+orchestrator.on('progress', (msg) => broadcast(msg));
 
 /* ------------------------------------------------------------------ */
 /* Sources                                                             */
