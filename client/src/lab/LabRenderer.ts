@@ -15,6 +15,7 @@ import {
   MAP_WIDTH,
   NPCS,
   PLAYER_SPAWN,
+  TILES,
   activeMap,
   clearanceOffset,
   isWalkable,
@@ -156,6 +157,13 @@ export class LabRenderer {
 
   /** Whatever is falling on this map, if anything at all is. */
   private readonly leaves: FallingLeaves | null;
+  /**
+   * The point light above the chalkboard. Dim when idle, bright blue when
+   * an orchestrator run is active. Updated every frame from the store.
+   */
+  private boardLight: THREE.PointLight | null = null;
+  /** Tracks last known activeRunId so we only update the light on change. */
+  private lastActiveRunId: string | null = null;
 
   private frame = 0;
   private lastTime = 0;
@@ -275,25 +283,71 @@ export class LabRenderer {
       this.npcBillboards.push({ billboard, sheet, facing: npc.facing, x, z });
       live.positions.set(`npc:${i}`, { x, z, label: npc.name });
     });
+
+    // Register the chalkboard as an interactable if it exists on this map.
+    const BOARD_TILE: [number, number] = [4, 7]; // beside Oak at [6, 8]
+    const boardKind = TILES[BOARD_TILE[1]]?.[BOARD_TILE[0]];
+    if (boardKind === 'chalkboard') {
+      const [bx, bz] = tileToWorld(BOARD_TILE[0], BOARD_TILE[1]);
+      live.positions.set('npc:board', { x: bx, z: bz, label: "OAK'S BOARD" });
+
+      // Dynamic blue point light above the board, toggled by run state.
+      this.boardLight = new THREE.PointLight(0x3366ff, 0.4, 4, 2);
+      this.boardLight.position.set(bx, 2.2, bz);
+      this.scene.add(this.boardLight);
+    }
   }
 
   /* ---------------------------------------------------------------- */
   /* The seam with React                                               */
   /* ---------------------------------------------------------------- */
 
+  /**
+   * Show a speech bubble on the Pokemon whose work matches the dialogue's
+   * target role. The orchestrator's session IDs are `orch-<runId>-<role>`,
+   * and each role maps to an activity — the same activity the Pokemon is
+   * posted to.
+   */
+  showSpeechForRole(activity: import('@pokelab/shared').Activity): void {
+    for (const actor of this.actors.values()) {
+      actor.showSpeech(activity);
+    }
+  }
+
   /** Reconcile the live roster: add trainers, update existing, remove gone. */
   setAgents(agents: Map<string, AgentState>): void {
+    const now = Date.now();
+
     for (const [id, state] of agents) {
       const existing = this.actors.get(id);
       if (existing) {
         existing.applyState(state);
-      } else {
-        const actor = new TrainerActor(state);
-        this.actors.set(id, actor);
-        this.scene.add(actor.group);
+        continue;
       }
+
+      // Don't materialise a trainer for sessions that look transient — a slash
+      // command or internal subprocess that appears and disappears in seconds.
+      // A real session satisfies at least one of:
+      //   • SessionStart hook fired (sessionOpen = true)
+      //   • Has made at least one tool call
+      //   • Has been alive long enough to be a genuine open terminal (5 s)
+      // Transient sessions never meet any of these, so they stay invisible.
+      // The roster still tracks them server-side; if they later become real
+      // (a tool call arrives), the next setAgents call will create the actor.
+      const isReal =
+        state.sessionOpen ||
+        state.stats.toolCalls > 0 ||
+        now - state.stats.startedAt > 5_000;
+
+      if (!isReal) continue;
+
+      const actor = new TrainerActor(state);
+      this.actors.set(id, actor);
+      this.scene.add(actor.group);
     }
 
+    // Remove actors only for sessions that have fully left the roster —
+    // not sessions that are merely filtered above, so filtering is non-destructive.
     for (const [id, actor] of this.actors) {
       if (agents.has(id)) continue;
       this.scene.remove(actor.group);
@@ -325,6 +379,7 @@ export class LabRenderer {
     this.elapsed += delta;
     this.room.update(this.elapsed);
     this.leaves?.update(delta, this.camera);
+    this.updateBoardLight();
 
     this.updatePlayer(delta);
     this.updateCamera(delta);
@@ -565,17 +620,22 @@ export class LabRenderer {
     this.onKeyDown = (e) => {
       const key = e.key.toLowerCase();
 
-      // While a textbox is open it owns the A button so it can page lines.
+      // While any overlay is open, don't intercept movement/interact.
       if (key === ' ' || key === 'enter') {
         e.preventDefault();
-        if (!getState().dialogue) this.interact();
+        const s = getState();
+        if (!s.dialogue && !s.chalkboardOpen) this.interact();
         return;
       }
       if (key === 'escape' || key === 'backspace') {
-        actions.closeDialogue();
+        const s = getState();
+        if (s.chalkboardOpen) actions.closeChalkboard();
+        else actions.closeDialogue();
         return;
       }
       if (MOVEMENT_KEYS.has(key)) {
+        const s = getState();
+        if (s.chalkboardOpen) return;
         e.preventDefault();
         this.keys.add(key);
         return;
@@ -626,14 +686,47 @@ export class LabRenderer {
   private onBlur!: () => void;
   private onVisibility!: () => void;
 
+  /**
+   * Pulse the chalkboard light based on whether a run is active.
+   * Dim blue at rest; bright pulsing blue while work is happening.
+   */
+  private updateBoardLight(): void {
+    if (!this.boardLight) return;
+    const { tabs } = getState();
+    const activeRunId = tabs.find((t) => t.activeRunId && !t.isDone)?.activeRunId ?? null;
+    if (activeRunId !== this.lastActiveRunId) {
+      this.lastActiveRunId = activeRunId;
+    }
+    if (activeRunId) {
+      // Pulse: sin wave between 2.5 and 4.5 intensity.
+      this.boardLight.intensity = 3.5 + Math.sin(this.elapsed * 3.5) * 1.0;
+      this.boardLight.color.set(0x3366ff);
+    } else {
+      // Idle: dim, slightly cooler.
+      this.boardLight.intensity = 0.4;
+      this.boardLight.color.set(0x2244aa);
+    }
+  }
+
   /** Talk to whoever is closest. */
   private interact(): void {
     const id = live.nearbyId;
     if (!id) return;
 
+    if (id === 'npc:board') {
+      actions.openChalkboard();
+      return;
+    }
+
     if (id.startsWith('npc:')) {
       const npc = NPCS[Number(id.slice(4))];
-      if (npc) actions.openDialogue({ speaker: npc.name, lines: [npc.line] });
+      if (!npc) return;
+      // Prof. Oak opens the task assignment UI instead of a static line.
+      if (npc.cast === 'oak') {
+        actions.openChalkboard();
+        return;
+      }
+      actions.openDialogue({ speaker: npc.name, lines: [npc.line] });
       return;
     }
 
