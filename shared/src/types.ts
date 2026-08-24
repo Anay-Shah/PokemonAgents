@@ -143,4 +143,6 @@ export type ServerMessage =
   | UpdateMessage
   | DespawnMessage
   | EventMessage
-  | BadgeMessage;
+  | BadgeMessage
+  | import('./orchestrator.js').DialogueMessage
+  | import('./orchestrator.js').RunProgressMessage;
