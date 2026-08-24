@@ -1,245 +1,49 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 import { actions, useStore, type WorkspaceTab } from '../state/gameStore.js';
 
 /**
- * Oak's Research Board — a multi-tab workspace control panel.
+ * Oak's Lab Terminal — a real PTY session embedded in the chalkboard panel.
  *
- * Each tab is an independent project directory. Within a tab you can:
- *   - Browse the filesystem (left panel)
- *   - Watch live stdout from Oak's agent (right panel)
- *   - Submit a task and stop running agents (bottom bar)
- *
- * Opened by walking up to Oak or the chalkboard tile and pressing Space.
- * Closed by pressing Escape or clicking ✕.
+ * Each tab gets its own shell via the /ws/pty WebSocket endpoint, backed by
+ * node-pty on the server. Permission prompts, colours, cursor movement — all
+ * native. Type `claude` to start an interactive Claude Code session.
  */
 
-const API = import.meta.env.VITE_POKELAB_API ?? `http://${location.hostname}:4444`;
+const API_BASE = import.meta.env.VITE_POKELAB_API ?? `http://${location.hostname}:4444`;
+const WS_BASE = API_BASE.replace(/^http/, 'ws');
 
-interface FsEntry {
-  name: string;
-  isDir: boolean;
-}
+const POKEMON_THEME = {
+  background: '#0a0d0a',
+  foreground: '#a8d5a2',
+  cursor: '#5cb85c',
+  cursorAccent: '#0a0d0a',
+  selectionBackground: '#2d5a27',
+  selectionForeground: '#e8f8e8',
+  black: '#0a0d0a',
+  red: '#cc4444',
+  green: '#5cb85c',
+  yellow: '#e8c040',
+  blue: '#5080d0',
+  magenta: '#9060c0',
+  cyan: '#38a0a0',
+  white: '#a8d5a2',
+  brightBlack: '#304830',
+  brightRed: '#ff7070',
+  brightGreen: '#7ee07e',
+  brightYellow: '#ffd060',
+  brightBlue: '#88b0f0',
+  brightMagenta: '#c090f8',
+  brightCyan: '#60c8c8',
+  brightWhite: '#e8f8e8',
+};
 
-/* ------------------------------------------------------------------ */
-/* File browser                                                        */
-/* ------------------------------------------------------------------ */
-
-function FileBrowser({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
-  const [entries, setEntries] = useState<FsEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const load = useCallback(
-    async (dir: string) => {
-      setLoading(true);
-      try {
-        const res = await fetch(`${API}/api/fs?path=${encodeURIComponent(dir)}`);
-        const data = (await res.json()) as { entries?: FsEntry[]; error?: string };
-        setEntries(data.entries ?? []);
-      } catch {
-        setEntries([]);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    void load(tab.cwd);
-  }, [tab.cwd, load]);
-
-  const navigateTo = (path: string): void => {
-    actions.setTabCwd(tab.id, path);
-  };
-
-  const navigateUp = (): void => {
-    const parent = tab.cwd.split('/').slice(0, -1).join('/') || '/';
-    navigateTo(parent);
-  };
-
-  return (
-    <div className="board-browser">
-      <button className="board-browser__up" onClick={navigateUp} title="Parent directory">
-        ← UP
-      </button>
-      {loading ? (
-        <div className="board-browser__loading">...</div>
-      ) : (
-        <div className="board-browser__list">
-          {entries.map((e) => (
-            <button
-              key={e.name}
-              className={`board-browser__entry ${e.isDir ? 'board-browser__entry--dir' : 'board-browser__entry--file'}`}
-              onClick={() => {
-                if (e.isDir) navigateTo(`${tab.cwd}/${e.name}`.replace(/\/+/g, '/'));
-              }}
-              disabled={!e.isDir}
-              title={e.name}
-            >
-              {e.isDir ? '▸ ' : '  '}{e.name}
-            </button>
-          ))}
-          {entries.length === 0 && !loading && (
-            <span className="board-browser__empty">Empty</span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Run log                                                             */
-/* ------------------------------------------------------------------ */
-
-function RunLog({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
-  const logRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const [canScrollUp, setCanScrollUp] = useState(false);
-  const [canScrollDown, setCanScrollDown] = useState(false);
-
-  const updateScroll = (): void => {
-    const el = logRef.current;
-    if (!el) return;
-    setCanScrollUp(el.scrollTop > 8);
-    setCanScrollDown(el.scrollTop + el.clientHeight < el.scrollHeight - 8);
-  };
-
-  useEffect(() => {
-    const el = logRef.current;
-    if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    if (nearBottom) bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-    updateScroll();
-  }, [tab.runLog.length]);
-
-  if (tab.runLog.length === 0) {
-    return (
-      <div className="board-log board-log--empty">
-        <span>No active task.</span>
-        <span>Type a task below and press GO.</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="board-log-wrap">
-      {canScrollUp && <div className="board-fade board-fade--top" />}
-      <div className="board-log" ref={logRef} onScroll={updateScroll}>
-        {tab.runLog.map((line, i) => (
-          <div
-            key={i}
-            className={`board-log__line ${line.startsWith('—') ? 'board-log__line--status' : ''}`}
-          >
-            <span className="board-log__prompt">›</span>
-            {line}
-          </div>
-        ))}
-        <div ref={bottomRef} />
-      </div>
-      {canScrollDown && <div className="board-fade board-fade--bottom" />}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Breadcrumb                                                          */
-/* ------------------------------------------------------------------ */
-
-function Breadcrumb({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
-  const parts = tab.cwd.split('/').filter(Boolean);
-  return (
-    <div className="board-breadcrumb">
-      <button
-        className="board-breadcrumb__seg"
-        onClick={() => actions.setTabCwd(tab.id, '/')}
-      >
-        /
-      </button>
-      {parts.map((part, i) => {
-        const path = '/' + parts.slice(0, i + 1).join('/');
-        return (
-          <span key={path}>
-            <span className="board-breadcrumb__sep">▸</span>
-            <button
-              className="board-breadcrumb__seg"
-              onClick={() => actions.setTabCwd(tab.id, path)}
-            >
-              {part}
-            </button>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Task input row                                                      */
-/* ------------------------------------------------------------------ */
-
-function TaskRow({ tab }: { tab: WorkspaceTab }): React.JSX.Element {
-  const [task, setTask] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const isRunning = !!tab.activeRunId && !tab.isDone;
-
-  const submit = async (): Promise<void> => {
-    if (!task.trim() || submitting) return;
-    setSubmitting(true);
-    try {
-      const res = await fetch(`${API}/api/orchestrate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task: task.trim(), cwd: tab.cwd, mode: 'single' }),
-      });
-      const data = (await res.json()) as { ok: boolean; runId?: string };
-      if (data.ok && data.runId) {
-        actions.setTabRunId(tab.id, data.runId);
-        setTask('');
-      }
-    } finally {
-      setSubmitting(false);
-      inputRef.current?.focus();
-    }
-  };
-
-  const stop = async (): Promise<void> => {
-    if (!tab.activeRunId) return;
-    await fetch(`${API}/api/orchestrate/${tab.activeRunId}/stop`, { method: 'POST' });
-  };
-
-  return (
-    <div className="board-task-row">
-      <input
-        ref={inputRef}
-        className="board-task-row__input"
-        type="text"
-        placeholder="Describe a task for Oak's agent…"
-        value={task}
-        onChange={(e) => setTask(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && task.trim()) { e.preventDefault(); void submit(); }
-          if (e.key === 'Escape') { e.stopPropagation(); actions.closeChalkboard(); }
-          e.stopPropagation();
-        }}
-        disabled={submitting}
-      />
-      {isRunning ? (
-        <button className="board-task-row__stop" onClick={() => void stop()}>
-          ■ STOP
-        </button>
-      ) : (
-        <button
-          className="board-task-row__go"
-          onClick={() => void submit()}
-          disabled={!task.trim() || submitting}
-        >
-          GO
-        </button>
-      )}
-    </div>
-  );
+interface TermSession {
+  terminal: Terminal;
+  fitAddon: FitAddon;
+  ws: WebSocket;
 }
 
 /* ------------------------------------------------------------------ */
@@ -259,7 +63,7 @@ function TabBar({ tabs, activeTabId }: { tabs: WorkspaceTab[]; activeTabId: stri
             onClick={() => actions.setActiveTab(tab.id)}
             title={tab.cwd}
           >
-            {tab.isDone ? '■ ' : tab.activeRunId ? '▶ ' : ''}{tab.label}
+            {tab.label}
           </button>
           <button
             className="board-tabs__close"
@@ -273,7 +77,7 @@ function TabBar({ tabs, activeTabId }: { tabs: WorkspaceTab[]; activeTabId: stri
       <button
         className="board-tabs__add"
         onClick={() => actions.addTab()}
-        title="New tab"
+        title="New terminal"
       >
         +
       </button>
@@ -287,13 +91,152 @@ function TabBar({ tabs, activeTabId }: { tabs: WorkspaceTab[]; activeTabId: stri
 
 export function Chalkboard(): React.JSX.Element | null {
   const { chalkboardOpen, tabs, activeTabId } = useStore();
-  const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
 
-  // Fetch server CWD on first open if tab is still at placeholder '/'.
+  // Keyed by tab.id — lives outside React render cycle so terminals are stable
+  const sessions = useRef(new Map<string, TermSession>());
+  const containerRefs = useRef(new Map<string, HTMLDivElement>());
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  /* ----------------------------------------------------------------
+   * Create a PTY session for a tab and mount xterm into its container.
+   * ---------------------------------------------------------------- */
+  const initSession = useCallback((tab: WorkspaceTab, el: HTMLDivElement): void => {
+    if (sessions.current.has(tab.id)) return;
+
+    const fitAddon = new FitAddon();
+    const terminal = new Terminal({
+      theme: POKEMON_THEME,
+      fontFamily: '"Cascadia Code", "JetBrains Mono", "Fira Code", "Consolas", monospace',
+      fontSize: 13,
+      lineHeight: 1.25,
+      cursorBlink: true,
+      cursorStyle: 'block',
+      scrollback: 5000,
+      allowTransparency: false,
+    });
+    terminal.loadAddon(fitAddon);
+    terminal.open(el);
+    fitAddon.fit();
+
+    const ws = new WebSocket(`${WS_BASE}/ws/pty?cwd=${encodeURIComponent(tab.cwd)}`);
+
+    ws.onopen = (): void => {
+      // Sync the terminal dimensions with the PTY on connect
+      ws.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
+    };
+
+    ws.onmessage = (e): void => {
+      try {
+        const msg = JSON.parse(e.data as string) as { type: string; data?: string };
+        if (msg.type === 'data' && typeof msg.data === 'string') {
+          terminal.write(msg.data);
+        }
+      } catch { /* ignore */ }
+    };
+
+    ws.onclose = (): void => {
+      terminal.write('\r\n\x1b[33m[disconnected — refresh to reconnect]\x1b[0m\r\n');
+    };
+
+    // Keystrokes → PTY
+    terminal.onData((data) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'data', data }));
+      }
+    });
+
+    // Resize → PTY
+    terminal.onResize(({ cols, rows }) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'resize', cols, rows }));
+      }
+    });
+
+    sessions.current.set(tab.id, { terminal, fitAddon, ws });
+  }, []);
+
+  /* ----------------------------------------------------------------
+   * Initialize sessions for any tabs whose container divs are ready.
+   * Runs after every render so newly added tabs get picked up.
+   * ---------------------------------------------------------------- */
+  useEffect(() => {
+    if (!chalkboardOpen) return;
+    for (const tab of tabs) {
+      if (sessions.current.has(tab.id)) continue;
+      const el = containerRefs.current.get(tab.id);
+      if (el) initSession(tab, el);
+    }
+  });
+
+  /* ----------------------------------------------------------------
+   * Clean up sessions for tabs that have been removed.
+   * ---------------------------------------------------------------- */
+  useEffect(() => {
+    for (const [id, session] of sessions.current) {
+      if (!tabs.some((t) => t.id === id)) {
+        session.terminal.dispose();
+        session.ws.close();
+        sessions.current.delete(id);
+        containerRefs.current.delete(id);
+      }
+    }
+  }, [tabs]);
+
+  /* ----------------------------------------------------------------
+   * Fit the active terminal whenever the active tab changes or the
+   * panel opens. Deferred one frame so CSS display:flex has applied.
+   * ---------------------------------------------------------------- */
+  const fitActive = useCallback((): void => {
+    const session = activeTabId ? sessions.current.get(activeTabId) : undefined;
+    if (!session) return;
+    requestAnimationFrame(() => {
+      try { session.fitAddon.fit(); } catch { /* ignore if el is hidden */ }
+    });
+  }, [activeTabId]);
+
+  useEffect(() => { fitActive(); }, [activeTabId, chalkboardOpen, fitActive]);
+
+  /* ----------------------------------------------------------------
+   * Refit when the panel itself is resized (e.g. window resize).
+   * ---------------------------------------------------------------- */
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(fitActive);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fitActive]);
+
+  /* ----------------------------------------------------------------
+   * Escape closes the panel (but only if xterm isn't capturing Escape
+   * itself — xterm eats the event via its own listener so we use the
+   * capture phase here just for the overlay dismiss).
+   * ---------------------------------------------------------------- */
+  useEffect(() => {
+    if (!chalkboardOpen) return;
+    const onKey = (e: KeyboardEvent): void => {
+      // Don't intercept Escape when the terminal has focus — the user might
+      // be using it inside an app (e.g. vim). Only close when the panel
+      // chrome (not the xterm canvas) is the active element.
+      const tag = (document.activeElement?.tagName ?? '').toLowerCase();
+      if (e.key === 'Escape' && tag !== 'canvas') {
+        e.preventDefault();
+        e.stopPropagation();
+        actions.closeChalkboard();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [chalkboardOpen]);
+
+  /* ----------------------------------------------------------------
+   * Fetch the server's working directory on first open so the default
+   * tab doesn't start at '/'.
+   * ---------------------------------------------------------------- */
   useEffect(() => {
     if (!chalkboardOpen) return;
     if (tabs.length === 1 && tabs[0].cwd === '/') {
-      void fetch(`${API}/api/fs/root`)
+      void fetch(`${API_BASE}/api/fs/root`)
         .then((r) => r.json())
         .then((d: unknown) => {
           if (d && typeof d === 'object' && 'cwd' in d && typeof (d as { cwd: unknown }).cwd === 'string') {
@@ -304,48 +247,63 @@ export function Chalkboard(): React.JSX.Element | null {
     }
   }, [chalkboardOpen, tabs]);
 
-  // Escape closes.
-  useEffect(() => {
-    if (!chalkboardOpen) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        actions.closeChalkboard();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [chalkboardOpen]);
+  /* ----------------------------------------------------------------
+   * Send `claude` to the active terminal.
+   * ---------------------------------------------------------------- */
+  const launchClaude = (): void => {
+    const session = activeTabId ? sessions.current.get(activeTabId) : undefined;
+    if (!session) return;
+    if (session.ws.readyState === WebSocket.OPEN) {
+      session.ws.send(JSON.stringify({ type: 'data', data: 'claude\n' }));
+    }
+  };
 
-  if (!chalkboardOpen || !activeTab) return null;
+  if (!chalkboardOpen) return null;
 
   return (
-    <div className="board-overlay">
-      <div className="board-overlay__panel">
+    <div className="board-overlay" onClick={(e) => { if (e.target === e.currentTarget) actions.closeChalkboard(); }}>
+      <div className="board-overlay__panel" ref={panelRef}>
 
-        {/* Header: tab bar + close */}
+        {/* ── Header ── */}
         <div className="board-overlay__header">
-          <span className="board-overlay__title">● OAK'S RESEARCH BOARD</span>
+          <span className="board-overlay__title">
+            <span className="board-overlay__dot" />
+            OAK'S LAB TERMINAL
+          </span>
           <TabBar tabs={tabs} activeTabId={activeTabId} />
           <button className="board-overlay__close" onClick={() => actions.closeChalkboard()}>✕</button>
         </div>
 
-        {/* Body: file browser (left) + run log (right) */}
+        {/* ── Terminal body — one container per tab, stacked ── */}
         <div className="board-overlay__body">
-          <FileBrowser tab={activeTab} />
-          <div className="board-overlay__log-col">
-            <RunLog tab={activeTab} />
-          </div>
+          {tabs.map((tab) => (
+            <div
+              key={tab.id}
+              ref={(el) => {
+                if (el) {
+                  containerRefs.current.set(tab.id, el);
+                  // init immediately if the chalkboard is already open
+                  if (chalkboardOpen && !sessions.current.has(tab.id)) {
+                    initSession(tab, el);
+                  }
+                }
+              }}
+              className="board-terminal"
+              style={{ display: tab.id === activeTabId ? 'flex' : 'none' }}
+            />
+          ))}
         </div>
 
-        {/* Footer: breadcrumb + task input */}
+        {/* ── Footer ── */}
         <div className="board-overlay__footer">
-          <Breadcrumb tab={activeTab} />
-          <TaskRow tab={activeTab} />
           <div className="board-overlay__hints">
-            <span><b>ESC</b> CLOSE</span>
+            <span><b>ESC</b> CLOSE (when shell focused, click outside first)</span>
+            <span className="board-overlay__hint-sep">·</span>
+            <span><b>+</b> NEW TAB</span>
           </div>
+          <button className="board-launch-btn" onClick={launchClaude} title="Send 'claude' to the active terminal">
+            ▶ LAUNCH CLAUDE
+          </button>
         </div>
 
       </div>

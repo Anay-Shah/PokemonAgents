@@ -9,6 +9,7 @@ import { SessionRegistry } from './watchers/sessionRegistry.js';
 import { hooksRoute } from './routes/hooks.js';
 import { orchestrateRoute } from './routes/orchestrate.js';
 import { fsRoute } from './routes/fs.js';
+import { createPtyWss } from './routes/pty.js';
 import { AgentOrchestrator } from './orchestrator/agentOrchestrator.js';
 import { startFakeAgents } from './mock/fakeAgents.js';
 
@@ -29,9 +30,12 @@ app.route('/hooks', hooksRoute(agents));
 app.route('/api/orchestrate', orchestrateRoute(orchestrator));
 app.route('/api/fs', fsRoute());
 
+const pty = createPtyWss();
+
 const server = serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`\n  PokeLab server  →  http://localhost:${info.port}`);
   console.log(`  WebSocket       →  ws://localhost:${info.port}/ws`);
+  console.log(`  PTY terminal    →  ws://localhost:${info.port}/ws/pty`);
   console.log(`  Hook endpoint   →  http://localhost:${info.port}/hooks/claude`);
   console.log(`  Orchestrator    →  http://localhost:${info.port}/api/orchestrate`);
   console.log(`  Filesystem      →  http://localhost:${info.port}/api/fs`);
@@ -45,11 +49,14 @@ const wss = new WebSocketServer({ noServer: true });
 const clients = new Set<WebSocket>();
 
 server.on('upgrade', (req, socket, head) => {
-  if (!req.url?.startsWith('/ws')) {
+  const url = req.url ?? '';
+  if (url.startsWith('/ws/pty')) {
+    pty.handle(req, socket as import('node:net').Socket, head);
+  } else if (url.startsWith('/ws')) {
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  } else {
     socket.destroy();
-    return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
 });
 
 wss.on('connection', (ws) => {
