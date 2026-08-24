@@ -47,6 +47,13 @@ facade is one 16×16 grid repeated across the whole footprint, so the MART, the
 CENTER and the GYM each give their middle two tiles a separate `*door` kind
 carrying the entrance. Eight identical copies of a door is not a door.
 
+**Oak's Research Board** is a chalkboard easel prop at tile [4, 7] in the lab.
+Walk up and press Space to open a multi-tab workspace control panel: each tab
+points at a project directory, has a live filesystem browser on the left, a
+live stdout log on the right, and a task input at the bottom. Type a task and
+hit GO — the server spawns `claude -p "task"` in that directory, and the hooks
+pick up the session as a new trainer automatically. Tabs persist in localStorage.
+
 See `docs/POKEDEX.md` for the full roster and `docs/CAST.md` for the humans.
 
 ## Commands
@@ -70,8 +77,8 @@ Three npm workspaces. **React owns the DOM overlay only; the 3D lab is plain
 three.js.**
 
 ```
-shared/   AgentState, tool→activity map, species tables, team rules
-server/   :4444  Hono + ws. Watches transcripts, receives hooks, polls liveness.
+shared/   AgentState, tool→activity map, species tables, team rules, orchestrator types
+server/   :4444  Hono + ws. Watches transcripts, receives hooks, polls liveness, spawns agents.
 client/   :4445  Vite + React. LabRenderer owns the entire 3D scene.
 ```
 
@@ -82,9 +89,14 @@ a WebSocket:
 |---|---|---|
 | Transcript watcher | `server/src/watchers/claudeWatcher.ts` | Baseline. Tails `~/.claude*/projects/**/*.jsonl`. Works with zero setup. |
 | Hook endpoint | `server/src/routes/hooks.ts` | Low latency. `POST /hooks/claude`. Deduped against the watcher by `tool_use_id`. |
-| Session registry | `server/src/watchers/sessionRegistry.ts` | Authoritative liveness. Polls `claude agents --json` every 8s. |
+| Session registry | `server/src/watchers/sessionRegistry.ts` | Authoritative liveness. Uses `lsof` to find live `claude` processes every 8s. |
 
 `LabRenderer.setAgents()` is the **only** seam between React and the 3D scene.
+
+A fourth data path handles **agent spawning**: `POST /api/orchestrate` on the
+server spawns `claude -p "task"` child processes. Their hooks fire automatically,
+feeding the same pipeline. Live stdout streams over WebSocket as `runProgress`
+messages, displayed in the chalkboard panel.
 
 ### Key files
 
@@ -93,18 +105,24 @@ a WebSocket:
 | `shared/src/team.ts` | Which Pokémon are out and which are awake. One rule, shared by the scene and the UI so they cannot disagree. |
 | `shared/src/species.ts` | Activity→species tables, **each species' types**, trainer classes, badges |
 | `shared/src/activity.ts` | Tool name → activity, plus the "moves" each Pokémon knows |
+| `shared/src/orchestrator.ts` | Types for agent roles, run state, dialogue messages, and `RunProgressMessage` |
 | `client/src/lab/maps/` | One `WorldMap` per place, each authored as ASCII rows plus a legend. `oakLab.ts` and `ecruteak.ts` today. Edit the rows and geometry, collision and stations all follow. |
 | `client/src/lab/labMap.ts` | The **active** map and everything derived from it. Exports live bindings (`MAP_WIDTH`, `TILES`, …) that `setActiveMap` reassigns, so consumers stay ignorant of there being more than one place. |
 | `client/src/lab/stations.ts` | Derives station tiles from the active map; resolves activity-vs-type placement; allocates slots so nothing overlaps; computes the landmark a flying type circles. `resetStations()` on a map change. |
-| `client/src/lab/TrainerActor.ts` | A session as a trainer: its party, their walking, sleeping, wandering and — for flying types — circling |
-| `client/src/lab/LabRenderer.ts` | Scene, camera rig, input, render loop |
+| `client/src/lab/TrainerActor.ts` | A session as a trainer: its party, their walking, sleeping, wandering and — for flying types — circling. Also owns speech bubble logic. |
+| `client/src/lab/LabRenderer.ts` | Scene, camera rig, input, render loop, board light pulse |
 | `client/src/lab/overworldSprites.ts` | Sprite-sheet frame tables and camera-relative facing |
 | `client/src/lab/pixelPass.ts` | The 320px render target that makes it look GBA-era |
-| `client/src/lab/textures.ts` | Oak's lab tile art, plus the grid→texture machinery every map uses |
+| `client/src/lab/textures.ts` | Oak's lab tile art (including chalkboard easel), plus the grid→texture machinery every map uses |
 | `client/src/lab/texturesEcruteak.ts` | Ecruteak's tile art, against its own autumn palette |
 | `client/src/lab/leaves.ts` | Weather, for maps that have a sky. Gusts of falling leaves; pure scenery, declared per map by `falling` |
 | `client/src/lab/people.ts` | The human cast: which FireRed sheet each named role wears |
 | `client/src/ui/MapSwitch.tsx` | The map picker. Scenery only — it changes nothing about what is observed. |
+| `client/src/ui/Chalkboard.tsx` | Oak's Research Board overlay: tabs, file browser, live log, task input |
+| `client/src/state/gameStore.ts` | All React-side state including `WorkspaceTab[]` and localStorage persistence |
+| `server/src/orchestrator/agentOrchestrator.ts` | Spawns `claude -p` processes, streams stdout, tracks runs |
+| `server/src/routes/orchestrate.ts` | `POST /api/orchestrate` — single-agent default, team mode opt-in (max 3), stop endpoints |
+| `server/src/routes/fs.ts` | `GET /api/fs?path=…` — directory listing for the file browser, scoped to `$HOME` |
 
 ## Tuning constants
 
@@ -115,16 +133,19 @@ Most behaviour is one named constant. Current values:
 | `LINGER_MS` | 45s | `shared/src/team.ts` — how long a Pokémon stays awake |
 | `IDLE_AFTER_MS` | 45s | `agentStateManager.ts` — deliberately matches `LINGER_MS` |
 | `STALE_AFTER_MS` | 20min | fallback despawn, only for sessions with no hooks |
+| `RECONCILE_GRACE_MS` | 16s | `agentStateManager.ts` — sessions seen within this window survive a bad lsof poll |
 | `HELPER_TTL_MS` | 10min | subagent expiry, see `docs/GOTCHAS.md` |
 | `BADGE_THRESHOLDS` | 10/25/50/75/120/175/250/350 | tool calls per badge |
 | `MON_SPEED` / `MON_STROLL_SPEED` | 3.4 / 1.5 | tiles per second |
 | `BASE_HEIGHT` | 320 | internal render height in pixels |
 | `CONFUSION_MS` | 5s | `TrainerActor.ts` — how long the "?" bubble shows after a failed tool call |
+| `SPEECH_MS` | 6s | `TrainerActor.ts` — how long a speech bubble shows after an inter-agent message |
 | `FLIGHT_SPEED` / `FLAP_RATE` | 3.0 / 7 | `TrainerActor.ts` — a flying type's lap pace and wingbeat |
 | `ORBIT_CLEARANCE` / `ORBIT_HEIGHT` | 1.6 / 1.8 | `stations.ts` — how far outside and above a landmark it circles |
 | `ORBIT_FRACTION` | 0.5 | `stations.ts` — how far up a tall landmark it cruises. Deliberately not the top: nine storeys up, Charizard is a speck |
 | `waveEvery` / `waveSize` | 18s / 100 | `ecruteak.ts` — a gust of leaves, and how many are in it. Waves, not a drizzle: a constant fall reads as static |
 | `MAX_LEAVES` | 320 | `leaves.ts` — hard ceiling on live leaves, whatever the gusts ask for |
+| `MAX_AGENTS` | 3 | `agentOrchestrator.ts` — hard cap on concurrent agents per orchestrator run |
 | `PUSH_FRACTION` / `BOW_FRACTION` | 0.55 / 1.0 | `sprites.ts` — **the** fix for sprites intersecting furniture; see below |
 | `FURNITURE_CLEARANCE` | 0.34 | `labMap.ts` — how far a sprite is held off a solid tile, drawn position only |
 | `FURNITURE_INSET` | 0.07 | `buildRoom.ts` — how far a solid tile's *exposed* faces pull in |
@@ -144,6 +165,30 @@ lean, and `uBow` curves the left and right edges toward the camera so they clear
 the neighbouring tiles while the centre stays planted. Raise them and sprites
 start showing through things genuinely in front of them, so they are tuned to
 just over what the tallest station furniture needs.
+
+### Why transient sessions (slash commands) used to glitch the champion
+
+Claude Code slash commands like `/model` briefly spawn a subprocess in the same
+CWD. The old `setAgents()` created a `TrainerActor` for every session immediately,
+so the transient process triggered `claimHome()`, `recomputePrimary()`, and slot
+churn — making the champion's Pokémon appear to swap for a second.
+
+The fix in `LabRenderer.setAgents()`: a session only gets a `TrainerActor` if it
+satisfies at least one of: `sessionOpen === true` (SessionStart hook fired), `toolCalls > 0`,
+or `startedAt` is more than 5 seconds ago. Transient subprocesses never meet any
+of these, so they stay invisible and cause no churn.
+
+## MCP servers installed
+
+The following MCP servers are configured globally (`~/.claude.json`):
+
+| Server | Command | Purpose |
+|---|---|---|
+| `context7` | `npx -y @upstash/context7-mcp` | Live library docs — prevents hallucinated three.js / Hono / React APIs |
+| `sequential-thinking` | `npx -y @modelcontextprotocol/server-sequential-thinking` | Structured reasoning for complex debugging and architecture decisions |
+| `playwright` | `npx -y @playwright/mcp` | Browser automation — can screenshot `:4445` to verify rendering |
+
+Use `context7` by appending `use context7` to any prompt that involves a library.
 
 ## Conventions
 
