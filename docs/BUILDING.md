@@ -100,9 +100,8 @@ controller:
   routed to a selected session or a new agent
 - **stdin pipe to existing sessions** — `claude --resume [session-id]` accepts input;
   quick hack to drive a running session from the UI
-- **Programmatic agent spawning** — server uses the Anthropic SDK / `claude_agent_sdk`
-  to create agents on demand; Pokemon in the lab represent agents you launched, not
-  just sessions you observed
+- **Programmatic agent spawning** — server spawns `claude -p "task"` processes; the
+  existing hooks + JSONL watcher automatically pick up their activity
 
 ---
 
@@ -129,23 +128,67 @@ The big vision. Pokemon don't just represent work happening — they actively co
 | Lapras | Planner — breaks tasks into subtasks, coordinates the team |
 | Squirtle | Orchestrator — spawns and delegates to the others |
 
+### Architecture: Anthropic SDK vs Claude Code processes
+
+Two ways to power the agents. We chose **Claude Code processes** (Option B).
+
+#### Option A: Anthropic SDK (`@anthropic-ai/sdk`)
+The server calls Claude's API directly with `client.messages.create()`. Each
+specialist agent gets a custom system prompt and a sandboxed set of tools. The
+server executes the tools locally and feeds results back in an agentic loop.
+
+**Pros:**
+- Full control — custom system prompts per role, structured output, sandboxed tools
+- Can run any model (Sonnet, Opus, Haiku) per role
+- Tool use is managed by your code, not Claude Code's permission system
+
+**Cons:**
+- **Costs money** — API is usage-based (~$0.05–$0.30 per orchestration run on Sonnet)
+- Requires `ANTHROPIC_API_KEY` in the environment
+- You're building your own tool execution layer (file I/O, shell commands, etc.)
+- No access to Claude Code's built-in tools (Glob, Grep, Edit, etc.)
+
+**When to pivot to this:** If you need per-agent model selection (e.g. Haiku for
+the researcher, Opus for the editor), or if you want to sandbox tools more
+tightly than Claude Code allows, or if you're deploying this for other users who
+don't have Claude Code installed. The SDK orchestrator was already built once and
+lives in git history if needed.
+
+#### Option B: Claude Code processes (current implementation)
+The server spawns `claude -p "task"` as child processes. Each one is a real
+Claude Code session running under the user's existing subscription (Max plan).
+The hooks already installed in `~/.claude/settings.json` fire automatically for
+every tool call, feeding the existing `AgentStateManager` pipeline — so trainers
+appear in the lab with zero extra work.
+
+**Pros:**
+- **Free** — runs under your existing Claude Code subscription
+- Zero new infrastructure — hooks + JSONL watcher already handle everything
+- Gets all of Claude Code's built-in tools, permissions, and CLAUDE.md context
+- Sessions show up as real trainers via the existing visualization pipeline
+
+**Cons:**
+- Less control — can't customize tool sets or system prompts per role
+- Black box — you see the activity but don't control the agentic loop
+- Depends on Claude Code being installed and the CLI being available
+
 ### Architecture sketch
 ```
 UI ("build feature X" prompt)
   -> server orchestrator endpoint
-    -> spawns N agents via Anthropic SDK
-    -> agents message each other through server relay
-    -> server pushes dialogue + state over existing WebSocket
+    -> spawns N `claude -p "task"` child processes
+    -> hooks fire automatically for every tool call
+    -> AgentStateManager receives events through existing pipeline
       -> Pokemon act it out in the lab (walk-toward + speech bubble)
       -> artifacts stored in PC storage panel
 ```
 
 The existing `AgentStateManager` + WebSocket pipeline is already the right shape —
-feed it agent messages you created rather than sessions you observed.
+the orchestrator just spawns the processes and the rest happens automatically.
 
 ### Suggested build order
-1. Anthropic SDK orchestrator on the server (one endpoint: accepts task, spawns agents)
-2. Server relay for agent-to-agent messages
+1. Claude Code process orchestrator on the server (one endpoint: accepts task, spawns agents)
+2. Server relay for agent-to-agent messages + speech bubbles
 3. Walk-toward + speech bubble animation in the client
 4. "Assign task" UI — text field accessible from Prof. Oak's dialogue
 5. PC storage panel for completed artifacts
