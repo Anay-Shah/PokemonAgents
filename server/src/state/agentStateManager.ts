@@ -17,6 +17,15 @@ import type { LiveSession } from '../watchers/sessionRegistry.js';
  */
 const IDLE_AFTER_MS = 45_000;
 /**
+ * Grace window for reconcileLive: a session seen this recently will not be
+ * evicted even if a single lsof poll misses it. Covers the race where a new
+ * claude process spawns in the same CWD just as the poll fires, temporarily
+ * displacing the champion's transcript in the N-newest-files heuristic.
+ * Two poll intervals (2 × 8 s) is enough headroom without letting dead
+ * sessions linger noticeably.
+ */
+const RECONCILE_GRACE_MS = 16_000;
+/**
  * Fallback despawn for sessions we cannot observe properly.
  *
  * Sessions that reported a SessionStart hook are known to be alive and are
@@ -259,8 +268,12 @@ export class AgentStateManager extends EventEmitter<Events> {
       this.emit('update', agent);
     }
 
+    const now = Date.now();
     for (const agent of [...this.agents.values()]) {
       if (liveIds.has(agent.id)) continue;
+      // Don't evict a session that was active very recently — a single bad
+      // lsof poll during a new session's startup can mis-identify the live set.
+      if (now - agent.lastSeenAt < RECONCILE_GRACE_MS) continue;
       this.remove(agent.id);
     }
 

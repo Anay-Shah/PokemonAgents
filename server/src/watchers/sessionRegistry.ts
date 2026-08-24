@@ -1,20 +1,28 @@
 import { execFile } from 'node:child_process';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import type { AgentStateManager } from '../state/agentStateManager.js';
 
 /**
- * Polls `claude agents --json` for the authoritative list of running sessions.
+ * Polls for the authoritative list of running Claude Code sessions by inspecting
+ * live `claude` processes via `lsof`.
  *
- * Everything else in this server infers liveness: a transcript stopped growing,
- * so *maybe* the session exited. That guess is wrong in both directions - a
- * session you left open looks dead, and a closed terminal lingers until a timer
- * expires. This asks Claude Code directly, and it answers with a PID.
+ * Strategy:
+ *   1. Ask `lsof` for the working directory of every process named `claude`.
+ *   2. For each unique CWD, find the matching transcript directory under
+ *      ~/.claude[*]/projects/ (Claude encodes the CWD by replacing path
+ *      separators with hyphens).
+ *   3. Among the .jsonl files in that directory, the N most recently modified
+ *      are the live sessions (N = number of claude processes in that CWD).
+ *   4. Return their UUIDs as session IDs for reconciliation.
  *
- * It is strictly an improvement on top: if the CLI is missing or the command
- * fails, nothing is pruned and the timer-based fallback still applies.
+ * Falls back gracefully if lsof is unavailable (non-macOS/Linux) or returns
+ * nothing — the transcript-staleness timer kicks in as before.
  */
 
 const POLL_INTERVAL_MS = 8_000;
-const COMMAND_TIMEOUT_MS = 10_000;
+const LSOF_TIMEOUT_MS = 5_000;
 
 export interface LiveSession {
   pid: number;
@@ -29,7 +37,7 @@ export interface LiveSession {
 export class SessionRegistry {
   private timer?: NodeJS.Timeout;
   private running = false;
-  /** Stays false until one poll succeeds, so a broken CLI never prunes. */
+  /** Stays false until one poll succeeds, so a broken setup never prunes. */
   private healthy = false;
   private warned = false;
 
@@ -70,30 +78,116 @@ export class SessionRegistry {
   }
 }
 
-function listSessions(): Promise<LiveSession[]> {
-  return new Promise((resolve, reject) => {
+/**
+ * Returns a map of CWD → number of `claude` processes running there.
+ * Uses `lsof -a -d cwd -c claude -Fn` which outputs lines like:
+ *   p<pid>
+ *   fcwd
+ *   n<path>
+ */
+function getClaudeCwds(): Promise<Map<string, number>> {
+  return new Promise((resolve) => {
     execFile(
-      'claude',
-      ['agents', '--json'],
-      // `claude` is a .cmd shim on Windows, so it needs a shell to resolve.
-      { timeout: COMMAND_TIMEOUT_MS, shell: true, windowsHide: true },
-      (error, stdout) => {
-        if (error) return reject(error);
-        try {
-          const parsed: unknown = JSON.parse(stdout);
-          if (!Array.isArray(parsed)) return resolve([]);
-          resolve(
-            parsed.filter(
-              (s): s is LiveSession =>
-                !!s &&
-                typeof s === 'object' &&
-                typeof (s as LiveSession).sessionId === 'string',
-            ),
-          );
-        } catch (parseError) {
-          reject(parseError as Error);
+      'lsof',
+      ['-a', '-d', 'cwd', '-c', 'claude', '-Fn'],
+      { timeout: LSOF_TIMEOUT_MS },
+      (err, stdout) => {
+        if (err || !stdout) {
+          resolve(new Map());
+          return;
         }
+        const counts = new Map<string, number>();
+        for (const line of stdout.split('\n')) {
+          if (line.startsWith('n')) {
+            const cwd = line.slice(1);
+            counts.set(cwd, (counts.get(cwd) ?? 0) + 1);
+          }
+        }
+        resolve(counts);
       },
     );
   });
+}
+
+/**
+ * Encodes a filesystem path to the format Claude uses for transcript
+ * directory names: all path separators (/ and \) become hyphens.
+ * e.g. /Users/ana/myproject  →  -Users-ana-myproject
+ */
+function encodeCwd(cwd: string): string {
+  return cwd.replace(/[/\\]/g, '-');
+}
+
+async function listSessions(): Promise<LiveSession[]> {
+  const cwdCounts = await getClaudeCwds();
+  if (cwdCounts.size === 0) {
+    // lsof returned nothing — either no claude processes or lsof unavailable.
+    // Throw so the caller falls back to transcript staleness.
+    throw new Error('no claude processes found via lsof');
+  }
+
+  const home = os.homedir();
+  let homeEntries: string[];
+  try {
+    homeEntries = await fsp.readdir(home);
+  } catch {
+    return [];
+  }
+
+  // Collect all ~/.claude*/projects/ roots
+  const projectsRoots: string[] = [];
+  for (const entry of homeEntries) {
+    if (!entry.startsWith('.claude')) continue;
+    const projectsDir = path.join(home, entry, 'projects');
+    try {
+      const stat = await fsp.stat(projectsDir);
+      if (stat.isDirectory()) projectsRoots.push(projectsDir);
+    } catch {
+      /* no projects subdir */
+    }
+  }
+
+  const sessions: LiveSession[] = [];
+
+  for (const [cwd, count] of cwdCounts) {
+    const encoded = encodeCwd(cwd);
+
+    for (const projectsRoot of projectsRoots) {
+      const transcriptDir = path.join(projectsRoot, encoded);
+
+      let files: string[];
+      try {
+        files = await fsp.readdir(transcriptDir);
+      } catch {
+        continue;
+      }
+
+      const jsonlFiles = files.filter((f) => f.endsWith('.jsonl'));
+      if (jsonlFiles.length === 0) continue;
+
+      // Stat all candidates so we can sort by most-recently-modified.
+      const withMtimes = (
+        await Promise.all(
+          jsonlFiles.map(async (f) => {
+            try {
+              const stat = await fsp.stat(path.join(transcriptDir, f));
+              return { f, mtime: stat.mtimeMs };
+            } catch {
+              return null;
+            }
+          }),
+        )
+      ).filter((x): x is { f: string; mtime: number } => x !== null);
+
+      withMtimes.sort((a, b) => b.mtime - a.mtime);
+
+      // The `count` newest transcripts belong to the live processes.
+      for (const { f } of withMtimes.slice(0, count)) {
+        const sessionId = path.basename(f, '.jsonl');
+        sessions.push({ pid: 0, cwd, sessionId });
+      }
+    }
+  }
+
+  return sessions;
 }
