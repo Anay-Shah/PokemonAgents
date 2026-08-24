@@ -32,6 +32,7 @@ export type TileKind =
   | 'plant'
   | 'coil'
   | 'tank'
+  | 'chalkboard'
   // Ecruteak City — ground
   | 'grass'
   | 'path'

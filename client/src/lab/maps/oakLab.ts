@@ -29,18 +29,19 @@ const LEGEND: Record<string, TileKind> = {
   p: 'plant',
   c: 'coil',
   t: 'tank',
+  G: 'chalkboard',
 };
 
 // prettier-ignore
 const ROWS: string[] = [
   '################################', //  0  north wall
   '#DDDP..BBBBBBBBBBBBBB..XX..cc..#', //  1  Oak's desk + PC | bookshelf bank | storage | coils
-  '#..............................#', //  2  service aisle in front of the north wall
+  '#..............................#', //  2  service aisle
   '#CC..........................CC#', //  3  lab machine counters (west + east)
   '#CC..........................CC#', //  4
   '#CC..........................CC#', //  5
   '#..............................#', //  6
-  '#..............................#', //  7
+  '#...G..........................#', //  7  chalkboard beside Oak
   '#.............TTT..............#', //  8  the Poke Ball table
   '#..............................#', //  9
   '#..............................#', // 10
@@ -68,7 +69,7 @@ const NPCS: Npc[] = [
   {
     cast: 'oak',
     tile: [6, 8],
-    facing: 'east',
+    facing: 'south',
     name: 'PROF. OAK',
     line: 'Ah, there you are! Every POKéMON here is one of your agents at work.',
   },
@@ -120,18 +121,21 @@ export const OAK_LAB: WorldMap = {
     plant: 0.95,
     coil: 1.7,
     tank: 1.6,
+    chalkboard: 1.8,
   },
   sideRepeat: {
     wall: 2,
     bookshelf: 1,
     partition: 1,
+    chalkboard: 1,
   },
-  emissive: ['monitor', 'storage', 'coil', 'tank'],
+  emissive: ['monitor', 'storage', 'coil', 'tank', 'chalkboard'],
   glowColor: {
     monitor: 0x6fd8ff,
     storage: 0x6fd8ff,
     coil: 0x9fe8ff,
     tank: 0x4ea8d8,
+    chalkboard: 0x1a3aff,
   },
 
   activityFurniture: {

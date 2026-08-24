@@ -41,6 +41,7 @@ const PALETTE: Record<string, string> = {
   e: '#c94b4b', // pokeball red
   E: '#f2f4f5', // pokeball white
   a: '#9fe8ff', // glow accent
+  q: '#ede8c8', // chalkboard face — warm cream/ivory
   z: '#243a4d', // tank water dark
   Z: '#3f7fa8', // tank water
 };
@@ -434,6 +435,56 @@ const TANK: Grid = [
   'OOOOOOOOOOOOOOOO',
 ];
 
+/**
+ * Chalkboard on a wooden easel, based on the FRLG classroom prop style.
+ *
+ * Face: warm cream/ivory board (q) in a dark wood frame (k), with a lighter
+ * wood inner bevel (n). Bottom tray holds stacked books (b/y/r colours) and
+ * an eraser. Wooden A-frame legs taper outward beneath the tray.
+ *
+ * The dynamic blue PointLight above it in LabRenderer makes it glow when an
+ * orchestrator run is active — the cream face picks up the colour nicely.
+ */
+// prettier-ignore
+const CHALKBOARD_SIDE: Grid = [
+  'kkkkkkkkkkkkkkkk', // top frame bar
+  'knqqqqqqqqqqqnkO', // k=dark wood frame, n=inner bevel, q=cream face
+  'knqqqqqqqqqqqnkO',
+  'knqqqqqqqqqqqnkO',
+  'knqqqqqqqqqqqnkO',
+  'knqqqqqqqqqqqnkO',
+  'knqqqqqqqqqqqnkO',
+  'knnnnnnnnnnnnkOO', // bottom inner frame
+  'kkkkkkkkkkkkkOOO', // bottom outer frame / tray back
+  'kbBynrrkkkkkOOOO', // tray: blue book, yellow book, red book, eraser(r)
+  'kkkkkkkkkkkkOOOO', // tray base
+  'OOnkOOOOOOnkOOO.', // easel legs (n+k = wood pair)
+  'OOnkOOOOOOnkOOO.',
+  'OO.nkOOOOnkOOO..',
+  'OO..nkkkknOOO...',
+  'OOOOOOOOOOOOOOOO',
+];
+
+// prettier-ignore
+const CHALKBOARD_TOP: Grid = [
+  'kkkkkkkkkkkkkkkk',
+  'knnnnnnnnnnnnnnk', // top surface of wooden frame
+  'knnnnnnnnnnnnnnk',
+  'kkkkkkkkkkkkkkkk',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+  'OOOOOOOOOOOOOOOO',
+];
+
 // prettier-ignore
 const PARTITION: Grid = [
   'OOOOOOOOOOOOOOOO',
@@ -485,6 +536,8 @@ export function getLabTileTextures(): Partial<Record<TileKind, TileMaterialSet>>
   const coil = makeTexture(COIL);
   const tank = makeTexture(TANK);
   const partition = makeTexture(PARTITION);
+  const chalkboardSide = makeTexture(CHALKBOARD_SIDE);
+  const chalkboardTop = makeTexture(CHALKBOARD_TOP);
 
   cache = {
     void: { side: floor, top: floor },
@@ -502,6 +555,7 @@ export function getLabTileTextures(): Partial<Record<TileKind, TileMaterialSet>>
     plant: { side: plant, top: plant },
     coil: { side: coil, top: machineTop },
     tank: { side: tank, top: tank },
+    chalkboard: { side: chalkboardSide, top: chalkboardTop },
   };
 
   return cache;
