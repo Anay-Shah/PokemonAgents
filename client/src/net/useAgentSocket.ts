@@ -76,5 +76,13 @@ function handle(msg: ServerMessage): void {
     case 'badge':
       actions.celebrate(msg.id);
       break;
+
+    case 'dialogue':
+      actions.pushDialogue(msg.dialogue);
+      break;
+
+    case 'runProgress':
+      actions.pushRunProgress(msg);
+      break;
   }
 }

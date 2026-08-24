@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ROLE_ACTIVITY } from '@pokelab/shared';
 import { LabRenderer } from './LabRenderer.js';
 import { setActiveMap } from './labMap.js';
 import { useStore } from '../state/gameStore.js';
@@ -11,7 +12,7 @@ import { useStore } from '../state/gameStore.js';
 export function LabScene(): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<LabRenderer | null>(null);
-  const { agents, mapId } = useStore();
+  const { agents, mapId, agentDialogues } = useStore();
 
   // Switching maps tears the scene down and builds the new one from scratch.
   // Everything the renderer holds - geometry, actors, station claims, lighting
@@ -45,6 +46,20 @@ export function LabScene(): React.JSX.Element {
   useEffect(() => {
     rendererRef.current?.setAgents(agents);
   }, [agents]);
+
+  // Show speech bubbles when new inter-agent dialogue arrives.
+  const lastDialogueRef = useRef(0);
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer || agentDialogues.length === 0) return;
+    // Only process dialogues newer than what we last handled.
+    for (const d of agentDialogues) {
+      if (d.ts <= lastDialogueRef.current) break;
+      const activity = ROLE_ACTIVITY[d.to];
+      if (activity) renderer.showSpeechForRole(activity);
+    }
+    lastDialogueRef.current = agentDialogues[0].ts;
+  }, [agentDialogues]);
 
   return <canvas ref={canvasRef} className="labscene" />;
 }

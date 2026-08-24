@@ -449,6 +449,45 @@ export function getAlertTexture(): THREE.CanvasTexture {
   return alertTexture;
 }
 
+/**
+ * Speech bubble shown over a Pokemon when it receives an inter-agent message
+ * from the orchestrator. A rounded chat bubble with "..." to indicate dialogue.
+ */
+// prettier-ignore
+const SPEECH: string[] = [
+  '................',
+  '.KKKKKKKKKKKKKK.',
+  'KWWWWWWWWWWWWWWK',
+  'KWWWWWWWWWWWWWWK',
+  'KWWBBWWBBWWBBWWK',
+  'KWWBBWWBBWWBBWWK',
+  'KWWWWWWWWWWWWWWK',
+  'KWWWWWWWWWWWWWWK',
+  '.KKKKKKKKKKKKKK.',
+  '..KWK...........',
+  '.KWK............',
+  'KK..............',
+  '................',
+  '................',
+  '................',
+  '................',
+];
+
+const SPEECH_COLORS: Record<string, string | null> = {
+  '.': null,
+  K: '#2a2a35',
+  W: '#f8f8f8',
+  B: '#4a90d9',
+};
+
+let speechTexture: THREE.CanvasTexture | null = null;
+
+export function getSpeechTexture(): THREE.CanvasTexture {
+  if (speechTexture) return speechTexture;
+  speechTexture = gridTexture(SPEECH, SPEECH_COLORS);
+  return speechTexture;
+}
+
 /** Turn a 16x16 character grid into a nearest-filtered transparent texture. */
 function gridTexture(
   grid: string[],

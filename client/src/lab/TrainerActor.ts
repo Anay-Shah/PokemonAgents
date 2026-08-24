@@ -24,6 +24,7 @@ import {
   getConfusionTexture,
   getMarkerTexture,
   getSleepTexture,
+  getSpeechTexture,
 } from './sprites.js';
 import { getTrainerSheet, PERSON_ASPECT } from './people.js';
 import {
@@ -73,6 +74,8 @@ const ASLEEP_TINT = 0.72;
  * short enough that a lab full of "?" bubbles means something is really wrong.
  */
 const CONFUSION_MS = 5_000;
+/** How long a speech bubble stays visible over a Pokemon. */
+const SPEECH_MS = 6_000;
 
 /** Sprite frames per tile travelled. Sets the walk cadence for every speed. */
 const STEPS_PER_TILE = 4;
@@ -106,6 +109,10 @@ interface Mon {
   sleep: THREE.Mesh;
   /** The "?" bubble shown when this station's last tool call errored. */
   confusion: THREE.Mesh;
+  /** Speech bubble shown when this Pokemon receives an inter-agent message. */
+  speech: THREE.Mesh;
+  /** `Date.now()` when the speech bubble should hide. 0 = hidden. */
+  speechUntil: number;
   x: number;
   z: number;
   /**
@@ -236,6 +243,11 @@ export class TrainerActor {
     confusion.visible = false;
     this.group.add(confusion);
 
+    const speech = makeOverheadSprite(getSpeechTexture(), 0.6);
+    speech.position.y = MON_HEIGHT + 0.5;
+    speech.visible = false;
+    this.group.add(speech);
+
     const from = worldToTile(this.homeX, this.homeZ);
     const slot = claimSlot(this.slotOwner(activity), activity, from, species.types);
 
@@ -251,6 +263,8 @@ export class TrainerActor {
       billboard,
       sleep,
       confusion,
+      speech,
+      speechUntil: 0,
       x: this.homeX,
       z: this.homeZ,
       drawX: this.homeX,
@@ -293,6 +307,16 @@ export class TrainerActor {
       mon.sendT = 1;
       mon.strolling = false;
     }
+  }
+
+  /**
+   * Show a speech bubble over the Pokemon handling the given activity.
+   * Called when an inter-agent dialogue message targets this trainer's role.
+   */
+  showSpeech(activity: Activity): void {
+    const mon = this.mons.get(activity);
+    if (!mon) return;
+    mon.speechUntil = Date.now() + SPEECH_MS;
   }
 
   private recall(activity: Activity): void {
@@ -370,9 +394,10 @@ export class TrainerActor {
       const mon = this.retiring[i];
       this.updateMon(mon, delta, camera, cameraYaw);
       if (mon.recallT >= 1) {
-        this.group.remove(mon.billboard.group, mon.sleep, mon.confusion);
+        this.group.remove(mon.billboard.group, mon.sleep, mon.confusion, mon.speech);
         disposeSprite(mon.sleep);
         disposeSprite(mon.confusion);
+        disposeSprite(mon.speech);
         mon.billboard.dispose();
         this.retiring.splice(i, 1);
       }
@@ -533,8 +558,22 @@ export class TrainerActor {
       faceCameraY(mon.confusion, camera, mon.drawX, mon.drawZ);
     }
 
+    // Speech bubble from inter-agent orchestrator messages.
+    const speaking = mon.speechUntil > 0 && Date.now() < mon.speechUntil && settled;
+    mon.speech.visible = speaking;
+    if (speaking) {
+      mon.speech.position.set(
+        localX + 0.45,
+        MON_HEIGHT + 0.5 + Math.sin(mon.idlePhase * 2.0) * 0.07,
+        localZ,
+      );
+      faceCameraY(mon.speech, camera, mon.drawX, mon.drawZ);
+    }
+
     // One bubble at a time: a confused Pokemon is awake enough to look puzzled.
-    const dozing = !mon.awake && !confused && settled && mon.path.length === 0;
+    // Speech takes priority over sleep but not over confusion.
+    const dozing =
+      !mon.awake && !confused && !speaking && settled && mon.path.length === 0;
     mon.sleep.visible = dozing;
     if (dozing) {
       mon.sleep.position.set(
@@ -613,6 +652,7 @@ export class TrainerActor {
       mon.billboard.dispose();
       disposeSprite(mon.sleep);
       disposeSprite(mon.confusion);
+      disposeSprite(mon.speech);
     }
     this.mons.clear();
     this.retiring.length = 0;
