@@ -86,21 +86,25 @@ export class SessionRegistry {
  *   n<path>
  */
 function getClaudeCwds(): Promise<Map<string, number>> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     execFile(
       'lsof',
       ['-a', '-d', 'cwd', '-c', 'claude', '-Fn'],
       { timeout: LSOF_TIMEOUT_MS },
       (err, stdout) => {
-        if (err || !stdout) {
-          resolve(new Map());
+        if (err) {
+          // lsof itself is unavailable or errored — caller falls back to staleness.
+          reject(err);
           return;
         }
+        // lsof ran but found no claude processes — valid empty result.
         const counts = new Map<string, number>();
-        for (const line of stdout.split('\n')) {
-          if (line.startsWith('n')) {
-            const cwd = line.slice(1);
-            counts.set(cwd, (counts.get(cwd) ?? 0) + 1);
+        if (stdout) {
+          for (const line of stdout.split('\n')) {
+            if (line.startsWith('n')) {
+              const cwd = line.slice(1);
+              counts.set(cwd, (counts.get(cwd) ?? 0) + 1);
+            }
           }
         }
         resolve(counts);
@@ -120,11 +124,8 @@ function encodeCwd(cwd: string): string {
 
 async function listSessions(): Promise<LiveSession[]> {
   const cwdCounts = await getClaudeCwds();
-  if (cwdCounts.size === 0) {
-    // lsof returned nothing — either no claude processes or lsof unavailable.
-    // Throw so the caller falls back to transcript staleness.
-    throw new Error('no claude processes found via lsof');
-  }
+  // lsof ran and found no claude processes — authoritatively empty.
+  if (cwdCounts.size === 0) return [];
 
   const home = os.homedir();
   let homeEntries: string[];
