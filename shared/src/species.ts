@@ -50,45 +50,67 @@ const mon = (dex: number, name: string, types: PokemonType[]): SpeciesEntry => (
   types,
 });
 
+/**
+ * Six activities, six primary types — one type per station so the lab is
+ * readable at a glance and Ecruteak's type-furniture map works cleanly.
+ *
+ *   electric → reading   fire → editing   water → bash
+ *   grass    → web       ghost → git      psychic → thinking
+ */
+
 /** The primary session's team. */
 const ASH_TEAM: Partial<Record<Activity, SpeciesEntry>> = {
-  reading: mon(25, 'PIKACHU', ['electric']),
-  editing: mon(6, 'CHARIZARD', ['fire', 'flying']),
-  bash: mon(9, 'BLASTOISE', ['water']),
-  web: mon(3, 'VENUSAUR', ['grass', 'poison']),
-  git: mon(94, 'GENGAR', ['ghost', 'poison']),
-  thinking: mon(131, 'LAPRAS', ['water', 'ice']),
-  // Ash's Squirtle, of Squirtle Squad fame - fitting for calling in help.
-  spawning: mon(7, 'SQUIRTLE', ['water']),
+  reading:  mon(25,  'PIKACHU',   ['electric']),
+  editing:  mon(6,   'CHARIZARD', ['fire', 'flying']),
+  bash:     mon(9,   'BLASTOISE', ['water']),
+  web:      mon(3,   'VENUSAUR',  ['grass', 'poison']),
+  git:      mon(94,  'GENGAR',    ['ghost', 'poison']),
+  thinking: mon(65,  'ALAKAZAM',  ['psychic']),
+  // Ash's Squirtle — only comes out when subagents are active.
+  spawning: mon(7,   'SQUIRTLE',  ['water']),
 };
 
-/** Everyone else. Themed to the work, varied so several readers don't match. */
+/**
+ * NPC pools — each pool contains only Pokémon whose *primary* type matches the
+ * activity's assigned type, so every station is visually consistent regardless
+ * of which trainer is standing there.
+ */
 const ACTIVITY_POOLS: Partial<Record<Activity, SpeciesEntry[]>> = {
+  // electric
   reading: [
-    mon(65, 'ALAKAZAM', ['psychic']),
-    mon(64, 'KADABRA', ['psychic']),
-    mon(122, 'MR. MIME', ['psychic']),
+    mon(26,  'RAICHU',    ['electric']),
+    mon(125, 'ELECTABUZZ',['electric']),
+    mon(135, 'JOLTEON',   ['electric']),
   ],
+  // fire
   editing: [
-    mon(66, 'MACHOP', ['fighting']),
-    mon(67, 'MACHOKE', ['fighting']),
-    mon(68, 'MACHAMP', ['fighting']),
+    mon(59,  'ARCANINE',  ['fire']),
+    mon(78,  'RAPIDASH',  ['fire']),
+    mon(126, 'MAGMAR',    ['fire']),
   ],
+  // water
   bash: [
-    mon(4, 'CHARMANDER', ['fire']),
-    mon(126, 'MAGMAR', ['fire']),
-    mon(77, 'PONYTA', ['fire']),
+    mon(130, 'GYARADOS',  ['water', 'flying']),
+    mon(62,  'POLIWRATH', ['water', 'fighting']),
+    mon(134, 'VAPOREON',  ['water']),
   ],
+  // grass
   web: [
-    mon(137, 'PORYGON', ['normal']),
-    mon(81, 'MAGNEMITE', ['electric', 'steel']),
-    mon(82, 'MAGNETON', ['electric', 'steel']),
+    mon(103, 'EXEGGUTOR', ['grass', 'psychic']),
+    mon(71,  'VICTREEBEL',['grass', 'poison']),
+    mon(114, 'TANGELA',   ['grass']),
   ],
-  git: [mon(113, 'CHANSEY', ['normal']), mon(121, 'STARMIE', ['water', 'psychic'])],
+  // ghost
+  git: [
+    mon(93,  'HAUNTER',   ['ghost', 'poison']),
+    mon(92,  'GASTLY',    ['ghost', 'poison']),
+    mon(200, 'MISDREAVUS',['ghost']),
+  ],
+  // psychic
   thinking: [
-    mon(63, 'ABRA', ['psychic']),
-    mon(79, 'SLOWPOKE', ['water', 'psychic']),
-    mon(96, 'DROWZEE', ['psychic']),
+    mon(64,  'KADABRA',   ['psychic']),
+    mon(122, 'MR. MIME',  ['psychic']),
+    mon(97,  'HYPNO',     ['psychic']),
   ],
   spawning: [mon(133, 'EEVEE', ['normal']), mon(16, 'PIDGEY', ['normal', 'flying'])],
 };

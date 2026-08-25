@@ -209,6 +209,15 @@
   font-size: 8px;
 }
 
+.feed__title--clickable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.feed__title--clickable:hover {
+  color: var(--frlg-text);
+}
+
 .feed__list {
   margin: 0;
   padding: 0;
@@ -239,6 +248,61 @@
 .feed__target {
   color: #2f9c7e;
   text-transform: none;
+}
+
+/* ---------------- feed expanded modal ---------------- */
+
+.feed-modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 12, 45, 0.78);
+  z-index: 25;
+  pointer-events: auto;
+}
+
+.feed-modal__panel {
+  width: min(580px, calc(100vw - 48px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+}
+
+.feed-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.feed-modal__close {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--frlg-red);
+  cursor: pointer;
+  padding: 0;
+}
+
+.feed-modal__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 8px;
+  line-height: 2;
+  overflow-y: auto;
+}
+
+.feed-modal__item {
+  white-space: normal;
+  word-break: break-all;
+  padding: 1px 0;
+  border-bottom: 1px solid rgba(29, 53, 80, 0.3);
 }
 
 /* ---------------- dex panel ---------------- */
@@ -394,11 +458,10 @@
   color: #f8f8f8;
 }
 
-/* ---------------- minimap ---------------- */
+/* ---------------- minimap (commented out) ---------------- */
 
-.minimap {
+/*.minimap {
   right: 12px;
-  /* Clears the key legend below it, which is taller now that it is legible. */
   bottom: 100px;
   padding: 8px;
   line-height: 0;
@@ -407,6 +470,53 @@
 .minimap canvas {
   image-rendering: pixelated;
   display: block;
+}*/
+
+/* ---------------- pokémon legend ---------------- */
+
+.pklegend {
+  right: 12px;
+  bottom: 100px;
+  width: 190px;
+  padding: 8px 10px;
+}
+
+.pklegend__title {
+  color: var(--frlg-blue);
+  font-size: 8px;
+  margin-bottom: 5px;
+}
+
+.pklegend__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pklegend__item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 7px;
+  line-height: 1.7;
+}
+
+.pklegend__sprite {
+  width: 18px;
+  height: 18px;
+  image-rendering: pixelated;
+  flex: none;
+}
+
+.pklegend__type {
+  flex: 1;
+  /* color set inline per entry */
+  font-size: 7.5px;
+}
+
+.pklegend__action {
+  color: #7d8a92;
+  font-size: 6.5px;
 }
 
 /* ---------------- textbox ---------------- */
@@ -545,7 +655,7 @@
 
 @media (max-width: 1180px) {
   .feed,
-  .minimap {
+  .pklegend {
     display: none;
   }
 }
