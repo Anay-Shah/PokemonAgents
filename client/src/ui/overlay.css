@@ -729,6 +729,7 @@
 .board-terminal {
   position: absolute;
   inset: 8px;
+  text-transform: none;
   /* Dark monitor screen recessed into the PC interface */
   background: #06091a;
   border: 2px solid #1d3550;

@@ -85,6 +85,12 @@ export class AgentStateManager extends EventEmitter<Events> {
   private seenEventIds = new Map<string, number>();
   /** The session that fields Ash's team. Held until it actually ends. */
   private primaryId: string | null = null;
+  /**
+   * Set to true when the champion exits while other sessions are still running.
+   * Prevents recomputePrimary from transferring the champion title to any
+   * existing session. Cleared only when all sessions have gone (fresh start).
+   */
+  private championLeft = false;
   /** Session id -> its running subagents, each with the time it started. */
   private helperIds = new Map<string, Map<string, number>>();
   private sweepTimer?: NodeJS.Timeout;
@@ -292,6 +298,10 @@ export class AgentStateManager extends EventEmitter<Events> {
    * stable across server restarts.
    */
   private recomputePrimary(): void {
+    // If the champion already left while others were running, don't hand the
+    // title to anyone. The freeze clears only when all sessions are gone.
+    if (this.championLeft) return;
+
     let winner: AgentState | undefined;
     for (const agent of this.agents.values()) {
       if (!winner || agent.stats.startedAt < winner.stats.startedAt) winner = agent;
@@ -369,16 +379,28 @@ export class AgentStateManager extends EventEmitter<Events> {
     agent.status = 'ended';
     agent.sessionOpen = false;
     this.emit('update', agent);
-    // Give the client a beat to play the walk-out before removing it.
-    setTimeout(() => this.remove(id), 4_000).unref?.();
+    this.remove(id);
   }
 
   remove(id: string): void {
     if (!this.agents.delete(id)) return;
     this.helperIds.delete(id);
     this.emit('despawn', id);
-    // The CHAMPION may have just left; hand the title to the next-oldest.
-    if (this.primaryId === id) this.recomputePrimary();
+
+    if (this.primaryId === id) {
+      this.primaryId = null;
+      if (this.agents.size === 0) {
+        // All sessions gone — next fresh batch can elect a new champion.
+        this.championLeft = false;
+      } else {
+        // Champion left while others are still running: freeze the title.
+        // No existing session inherits champion status.
+        this.championLeft = true;
+      }
+    } else if (this.agents.size === 0) {
+      // Last non-champion session gone — clear the freeze for next time.
+      this.championLeft = false;
+    }
   }
 
   /** Drop subagents whose stop event never arrived. */
