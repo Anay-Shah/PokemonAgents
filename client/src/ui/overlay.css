@@ -550,7 +550,7 @@
   }
 }
 
-/* ---------------- chalkboard overlay (PTY terminal panel) ---------------- */
+/* ---------------- Bill's PC overlay (PTY terminal panel) ---------------- */
 
 .board-overlay {
   position: absolute;
@@ -561,7 +561,7 @@
   padding-bottom: 12px;
   z-index: 20;
   pointer-events: auto;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(5, 12, 45, 0.78);
   animation: boardSlideUp 0.18s ease-out;
 }
 
@@ -570,40 +570,40 @@
   to   { transform: translateY(0);    opacity: 1; }
 }
 
+/* Outer shell: the classic FRLG layered white-blue-white border box */
 .board-overlay__panel {
   width: min(1040px, calc(100vw - 24px));
   height: 82vh;
-  background: #0a0d0a;
-  /* layered border mimicking the FRLG menu frame, but in terminal green */
-  border: 2px solid #1e3a1e;
-  border-radius: 6px;
+  background: var(--frlg-box);
+  border: 2px solid #1d3550;
+  border-radius: 7px;
   box-shadow:
-    inset 0 0 0 1px #0d160d,
-    inset 0 0 0 3px #1e4a1e,
-    inset 0 0 0 4px #0d160d,
-    0 0 40px rgba(60, 180, 80, 0.12),
-    0 8px 0 rgba(0, 0, 0, 0.7);
+    inset 0 0 0 2px #f8f8f8,
+    inset 0 0 0 4px var(--frlg-blue-light),
+    inset 0 0 0 6px #f8f8f8,
+    0 5px 0 rgba(10, 18, 26, 0.55),
+    0 0 0 1px rgba(10, 18, 26, 0.3);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-/* ── Header ── */
+/* ── Header — solid FRLG blue bar, like the PC title strip ── */
 
 .board-overlay__header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px 5px 14px;
-  background: #060e06;
-  border-bottom: 2px solid #1e3a1e;
+  padding: 6px 10px 6px 14px;
+  background: var(--frlg-blue);
+  border-bottom: 2px solid #1d3550;
   flex-shrink: 0;
 }
 
 .board-overlay__title {
   font-size: 7.5px;
-  color: #5cb85c;
-  letter-spacing: 1.2px;
+  color: #f8f8f8;
+  letter-spacing: 1.5px;
   white-space: nowrap;
   flex-shrink: 0;
   display: flex;
@@ -611,25 +611,25 @@
   gap: 6px;
 }
 
-/* Blinking green status dot */
+/* Gold blinking dot — like the PC power light */
 .board-overlay__dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #5cb85c;
+  background: var(--frlg-yellow);
   flex-shrink: 0;
   animation: dotBlink 1.4s steps(1, end) infinite;
-  box-shadow: 0 0 4px #5cb85c;
+  box-shadow: 0 0 5px var(--frlg-yellow);
 }
 @keyframes dotBlink {
   0%, 100% { opacity: 1; }
-  50%       { opacity: 0.2; }
+  50%       { opacity: 0.15; }
 }
 
 .board-overlay__close {
   font-family: inherit;
-  font-size: 9px;
-  color: #3a5a3a;
+  font-size: 10px;
+  color: rgba(248, 248, 248, 0.5);
   background: none;
   border: none;
   cursor: pointer;
@@ -638,9 +638,9 @@
   flex-shrink: 0;
   margin-left: 4px;
 }
-.board-overlay__close:hover { color: #7ecc7e; }
+.board-overlay__close:hover { color: var(--frlg-yellow); }
 
-/* ── Tab bar ── */
+/* ── Tab bar — styled like PC box selectors ── */
 
 .board-tabs {
   display: flex;
@@ -658,20 +658,20 @@
   align-items: center;
   flex-shrink: 0;
   border-radius: 3px 3px 0 0;
-  border: 1px solid #1e3a1e;
+  border: 1px solid rgba(248, 248, 248, 0.25);
   border-bottom: none;
-  background: #0c130c;
+  background: rgba(248, 248, 248, 0.15);
   overflow: hidden;
 }
 .board-tabs__tab--active {
-  background: #0a0d0a;
-  border-color: #3a7a3a;
+  background: rgba(248, 248, 248, 0.3);
+  border-color: rgba(248, 248, 248, 0.5);
 }
 
 .board-tabs__label {
   font-family: inherit;
-  font-size: 7.5px;
-  color: #3a5a3a;
+  font-size: 7px;
+  color: rgba(248, 248, 248, 0.55);
   background: none;
   border: none;
   cursor: pointer;
@@ -681,30 +681,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.5px;
 }
-.board-tabs__tab--active .board-tabs__label { color: #7ecc7e; }
-.board-tabs__label:hover { color: #5cb85c; }
+.board-tabs__tab--active .board-tabs__label { color: #f8f8f8; }
+.board-tabs__label:hover { color: var(--frlg-yellow); }
 
 .board-tabs__close {
   font-family: inherit;
   font-size: 8px;
-  color: #1e3a1e;
+  color: rgba(248, 248, 248, 0.25);
   background: none;
   border: none;
   cursor: pointer;
   padding: 2px 5px 2px 2px;
   line-height: 1;
 }
-.board-tabs__tab:hover .board-tabs__close { color: #3a6a3a; }
-.board-tabs__close:hover { color: #7ecc7e !important; }
+.board-tabs__tab:hover .board-tabs__close { color: rgba(248, 248, 248, 0.5); }
+.board-tabs__close:hover { color: var(--frlg-yellow) !important; }
 
 .board-tabs__add {
   font-family: inherit;
   font-size: 12px;
-  color: #2a5a2a;
+  color: rgba(248, 248, 248, 0.5);
   background: none;
-  border: 1px solid #1e3a1e;
+  border: 1px solid rgba(248, 248, 248, 0.25);
   border-radius: 3px;
   cursor: pointer;
   padding: 1px 7px;
@@ -712,24 +712,31 @@
   margin-left: 4px;
   flex-shrink: 0;
 }
-.board-tabs__add:hover { color: #5cb85c; border-color: #3a7a3a; }
+.board-tabs__add:hover { color: var(--frlg-yellow); border-color: var(--frlg-yellow); }
 
-/* ── Terminal body ── */
+/* ── Terminal body — embedded in the white PC menu box ── */
 
 .board-overlay__body {
   flex: 1;
   position: relative;
   min-height: 0;
-  background: #0a0d0a;
+  background: var(--frlg-box);
+  padding: 8px;
 }
 
 /* Each tab gets a full-size container; inactive ones are hidden via display:none.
-   The xterm.js Terminal is opened directly inside this div. */
+   The terminal sits inside the white PC box, framed like a monitor screen. */
 .board-terminal {
   position: absolute;
-  inset: 0;
+  inset: 8px;
+  /* Dark monitor screen recessed into the PC interface */
+  background: #06091a;
+  border: 2px solid #1d3550;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1px var(--frlg-blue-light),
+    inset 0 0 20px rgba(0, 0, 0, 0.6);
   padding: 6px 4px 4px 6px;
-  /* Needed so xterm's internal canvas fills the container */
   overflow: hidden;
 }
 
@@ -740,14 +747,14 @@
 .board-terminal .xterm-viewport {
   background: transparent !important;
   scrollbar-width: thin;
-  scrollbar-color: #2a5a2a #0a0d0a;
+  scrollbar-color: #2a4a8a #06091a;
 }
 .board-terminal .xterm-viewport::-webkit-scrollbar { width: 6px; }
-.board-terminal .xterm-viewport::-webkit-scrollbar-track { background: #0a0d0a; }
-.board-terminal .xterm-viewport::-webkit-scrollbar-thumb { background: #2a5a2a; border-radius: 3px; }
-.board-terminal .xterm-viewport::-webkit-scrollbar-thumb:hover { background: #4a8a4a; }
+.board-terminal .xterm-viewport::-webkit-scrollbar-track { background: #06091a; }
+.board-terminal .xterm-viewport::-webkit-scrollbar-thumb { background: #2a4a8a; border-radius: 3px; }
+.board-terminal .xterm-viewport::-webkit-scrollbar-thumb:hover { background: var(--frlg-blue); }
 
-/* Subtle scanline texture over the terminal area for CRT flavour */
+/* Subtle CRT scanline texture over the monitor screen */
 .board-terminal::after {
   content: '';
   position: absolute;
@@ -756,8 +763,8 @@
     to bottom,
     transparent 0px,
     transparent 2px,
-    rgba(0, 0, 0, 0.06) 2px,
-    rgba(0, 0, 0, 0.06) 3px
+    rgba(0, 0, 20, 0.07) 2px,
+    rgba(0, 0, 20, 0.07) 3px
   );
   pointer-events: none;
   z-index: 1;
@@ -766,46 +773,50 @@
 /* ── Footer ── */
 
 .board-overlay__footer {
-  background: #060e06;
-  border-top: 2px solid #1e3a1e;
+  background: var(--frlg-box);
+  border-top: 2px solid #1d3550;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 10px 5px 14px;
+  padding: 6px 10px 6px 14px;
   gap: 10px;
 }
 
 .board-overlay__hints {
   font-size: 7px;
-  color: #2a5a2a;
+  color: #7d8a92;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
-.board-overlay__hints b { color: #5cb85c; font-weight: normal; }
-.board-overlay__hint-sep { color: #1a3a1a; }
+.board-overlay__hints b { color: var(--frlg-blue); font-weight: normal; }
+.board-overlay__hint-sep { color: #c0ccd4; }
 
-/* ── Launch Claude button ── */
+/* ── Launch Claude button — styled like an FRLG menu action ── */
 
 .board-launch-btn {
   font-family: inherit;
   font-size: 7.5px;
   letter-spacing: 0.8px;
-  color: #5cb85c;
-  background: none;
-  border: 1px solid #2a6a2a;
-  border-radius: 3px;
+  color: var(--frlg-blue);
+  background: var(--frlg-box);
+  border: 2px solid #1d3550;
+  border-radius: 4px;
   padding: 5px 14px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.1s, border-color 0.1s, color 0.1s;
+  box-shadow:
+    inset 0 0 0 1px #f8f8f8,
+    inset 0 0 0 2px var(--frlg-blue-light);
+  transition: background 0.1s, color 0.1s;
 }
 .board-launch-btn:hover {
-  color: #a8f0a8;
-  border-color: #5cb85c;
-  background: #0e1e0e;
-  box-shadow: 0 0 6px rgba(92, 184, 92, 0.25);
+  color: #f8f8f8;
+  background: var(--frlg-blue);
+  box-shadow:
+    inset 0 0 0 1px var(--frlg-blue),
+    inset 0 0 0 2px var(--frlg-blue-light);
 }

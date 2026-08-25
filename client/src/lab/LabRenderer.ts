@@ -622,9 +622,11 @@ export class LabRenderer {
 
       // While any overlay is open, don't intercept movement/interact.
       if (key === ' ' || key === 'enter') {
-        e.preventDefault();
         const s = getState();
-        if (!s.dialogue && !s.chalkboardOpen) this.interact();
+        // When the chalkboard is open, let xterm handle space/enter natively.
+        if (s.chalkboardOpen) return;
+        e.preventDefault();
+        if (!s.dialogue) this.interact();
         return;
       }
       if (key === 'escape' || key === 'backspace') {

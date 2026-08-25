@@ -16,28 +16,28 @@ const API_BASE = import.meta.env.VITE_POKELAB_API ?? `http://${location.hostname
 const WS_BASE = API_BASE.replace(/^http/, 'ws');
 
 const POKEMON_THEME = {
-  background: '#0a0d0a',
-  foreground: '#a8d5a2',
-  cursor: '#5cb85c',
-  cursorAccent: '#0a0d0a',
-  selectionBackground: '#2d5a27',
-  selectionForeground: '#e8f8e8',
-  black: '#0a0d0a',
-  red: '#cc4444',
-  green: '#5cb85c',
-  yellow: '#e8c040',
-  blue: '#5080d0',
-  magenta: '#9060c0',
-  cyan: '#38a0a0',
-  white: '#a8d5a2',
-  brightBlack: '#304830',
-  brightRed: '#ff7070',
-  brightGreen: '#7ee07e',
-  brightYellow: '#ffd060',
-  brightBlue: '#88b0f0',
-  brightMagenta: '#c090f8',
-  brightCyan: '#60c8c8',
-  brightWhite: '#e8f8e8',
+  background: '#06091a',
+  foreground: '#dce8f8',
+  cursor: '#f8d24a',      // gold cursor — like a GBA select highlight
+  cursorAccent: '#06091a',
+  selectionBackground: '#2f6bb0',
+  selectionForeground: '#f8f8f8',
+  black: '#06091a',
+  red: '#e2584a',
+  green: '#4ec9a6',
+  yellow: '#f8d24a',
+  blue: '#5aa0e0',
+  magenta: '#a070d0',
+  cyan: '#38b0c8',
+  white: '#dce8f8',
+  brightBlack: '#2a3860',
+  brightRed: '#ff7870',
+  brightGreen: '#70e8c0',
+  brightYellow: '#ffd870',
+  brightBlue: '#88c0f8',
+  brightMagenta: '#c898f8',
+  brightCyan: '#60d0e0',
+  brightWhite: '#f8f8f8',
 };
 
 interface TermSession {
@@ -258,17 +258,22 @@ export function Chalkboard(): React.JSX.Element | null {
     }
   };
 
-  if (!chalkboardOpen) return null;
-
+  // Keep the component mounted at all times so xterm stays attached to its
+  // DOM elements. Returning null tears down the divs and xterm loses its
+  // canvas, causing a blank screen on re-open. Hide with CSS instead.
   return (
-    <div className="board-overlay" onClick={(e) => { if (e.target === e.currentTarget) actions.closeChalkboard(); }}>
+    <div
+      className="board-overlay"
+      style={{ display: chalkboardOpen ? undefined : 'none' }}
+      onClick={(e) => { if (e.target === e.currentTarget) actions.closeChalkboard(); }}
+    >
       <div className="board-overlay__panel" ref={panelRef}>
 
         {/* ── Header ── */}
         <div className="board-overlay__header">
           <span className="board-overlay__title">
             <span className="board-overlay__dot" />
-            OAK'S LAB TERMINAL
+            OAK'S PC
           </span>
           <TabBar tabs={tabs} activeTabId={activeTabId} />
           <button className="board-overlay__close" onClick={() => actions.closeChalkboard()}>✕</button>
@@ -282,10 +287,8 @@ export function Chalkboard(): React.JSX.Element | null {
               ref={(el) => {
                 if (el) {
                   containerRefs.current.set(tab.id, el);
-                  // init immediately if the chalkboard is already open
-                  if (chalkboardOpen && !sessions.current.has(tab.id)) {
-                    initSession(tab, el);
-                  }
+                  // initSession guards against double-init internally
+                  initSession(tab, el);
                 }
               }}
               className="board-terminal"
