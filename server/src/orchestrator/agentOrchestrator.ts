@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
-import type { AgentDialogue, RunProgressMessage } from '@pokelab/shared';
+import type { AgentDialogue, RunProgressMessage } from '@agentshell/shared';
 
 /**
  * Orchestrates Claude Code agents for task execution.

@@ -2,7 +2,7 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { ServerMessage } from '@pokelab/shared';
+import type { ServerMessage } from '@agentshell/shared';
 import { AgentStateManager } from './state/agentStateManager.js';
 import { ClaudeWatcher } from './watchers/claudeWatcher.js';
 import { SessionRegistry } from './watchers/sessionRegistry.js';

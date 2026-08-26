@@ -5,7 +5,7 @@ import {
   badgesForToolCalls,
   levelForStats,
   type AgentState,
-} from '@pokelab/shared';
+} from '@agentshell/shared';
 import { actions, useStore } from '../state/gameStore.js';
 
 /**

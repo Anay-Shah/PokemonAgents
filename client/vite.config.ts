@@ -9,7 +9,7 @@ export default defineConfig({
   resolve: {
     // The shared workspace ships raw TypeScript, so point Vite at the source
     // rather than letting it treat the symlinked package as a prebuilt dep.
-    alias: { '@pokelab/shared': sharedSrc },
+    alias: { '@agentshell/shared': sharedSrc },
   },
   server: {
     port: 4445,

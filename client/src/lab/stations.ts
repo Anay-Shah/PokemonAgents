@@ -1,4 +1,4 @@
-import type { Activity, PokemonType } from '@pokelab/shared';
+import type { Activity, PokemonType } from '@agentshell/shared';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,

@@ -7,7 +7,7 @@ Guidance for Claude Code when working in this repository.
 
 ## What this is
 
-**PokéLab** — a dashboard that draws live Claude Code sessions as trainers in a
+**AgentShell** — a dashboard that draws live Claude Code sessions as trainers in a
 3D Professor Oak's Lab, rendered in FireRed/LeafGreen pixel art.
 
 The model, in one line: **a session is a trainer, and the work it does is the

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { ServerMessage } from '@pokelab/shared';
+import type { ServerMessage } from '@agentshell/shared';
 import { actions } from '../state/gameStore.js';
 
 /**

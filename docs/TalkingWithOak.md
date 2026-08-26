@@ -2,7 +2,7 @@
 
 ## Context
 
-PokéLab currently observes Claude Code sessions read-only. The BUILDING.md roadmap calls for
+AgentShell currently observes Claude Code sessions read-only. The BUILDING.md roadmap calls for
 making it a controller: walk up to Prof. Oak, assign a task, watch a new trainer (agent) walk
 into the lab and start working. The UI hook for this is a chalkboard prop placed beside Oak —
 interact with it to open a Bill's PC-styled terminal overlay where you type a task and route it

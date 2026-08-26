@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { AgentState, ToolEvent, AgentDialogue, RunProgressMessage } from '@pokelab/shared';
+import type { AgentState, ToolEvent, AgentDialogue, RunProgressMessage } from '@agentshell/shared';
 import { DEFAULT_MAP_ID, type MapId } from '../lab/maps/index.js';
 
 /**
@@ -71,7 +71,7 @@ export interface WorkspaceTab {
   isDone: boolean;
 }
 
-const STORAGE_KEY = 'pokelab-tabs';
+const STORAGE_KEY = 'agentshell-tabs';
 const LOG_LIMIT = 200;
 
 /** Restore tabs from localStorage. Returns null if missing or malformed. */

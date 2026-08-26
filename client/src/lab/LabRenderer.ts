@@ -9,7 +9,7 @@ import {
   type Activity,
   type AgentState,
   type TeamMember,
-} from '@pokelab/shared';
+} from '@agentshell/shared';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -308,7 +308,7 @@ export class LabRenderer {
    * and each role maps to an activity — the same activity the Pokemon is
    * posted to.
    */
-  showSpeechForRole(activity: import('@pokelab/shared').Activity): void {
+  showSpeechForRole(activity: import('@agentshell/shared').Activity): void {
     for (const actor of this.actors.values()) {
       actor.showSpeech(activity);
     }

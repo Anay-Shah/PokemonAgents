@@ -7,7 +7,7 @@ import {
   badgesForToolCalls,
   trainerClassFor,
   trainerLookForId,
-} from '@pokelab/shared';
+} from '@agentshell/shared';
 import type { LiveSession } from '../watchers/sessionRegistry.js';
 
 /**

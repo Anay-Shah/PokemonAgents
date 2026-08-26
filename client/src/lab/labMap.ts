@@ -1,4 +1,4 @@
-import type { Activity, PokemonType } from '@pokelab/shared';
+import type { Activity, PokemonType } from '@agentshell/shared';
 import { DEFAULT_MAP_ID, mapById, type MapId } from './maps/index.js';
 import type { Npc, TileKind, WorldMap } from './maps/types.js';
 

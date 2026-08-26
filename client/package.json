@@ -1,5 +1,5 @@
 {
-  "name": "@pokelab/client",
+  "name": "@agentshell/client",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@pokelab/shared": "*",
+    "@agentshell/shared": "*",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "react": "^19.0.0",

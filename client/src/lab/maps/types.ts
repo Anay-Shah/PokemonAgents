@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { Activity, PokemonType } from '@pokelab/shared';
+import type { Activity, PokemonType } from '@agentshell/shared';
 import type { CastId } from '../people.js';
 import type { Facing } from '../overworldSprites.js';
 import type { FallingLeavesOptions } from '../leaves.js';

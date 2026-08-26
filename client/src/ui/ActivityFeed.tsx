@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { speciesForActivity } from '@pokelab/shared';
+import { speciesForActivity } from '@agentshell/shared';
 import { useStore } from '../state/gameStore.js';
 
 /**

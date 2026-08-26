@@ -1,5 +1,5 @@
 {
-  "name": "@pokelab/shared",
+  "name": "@agentshell/shared",
   "private": true,
   "version": "0.1.0",
   "type": "module",

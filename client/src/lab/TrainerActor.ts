@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { activeTeam, type AgentState, type Activity } from '@pokelab/shared';
+import { activeTeam, type AgentState, type Activity } from '@agentshell/shared';
 import {
   allowsFlight,
   clearanceOffset,

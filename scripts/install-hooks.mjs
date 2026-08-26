@@ -76,7 +76,7 @@ async function main() {
   await fs.mkdir(path.dirname(SETTINGS), { recursive: true });
   // Back up before the first write so a bad merge is always recoverable.
   try {
-    await fs.copyFile(SETTINGS, `${SETTINGS}.pokelab-backup`);
+    await fs.copyFile(SETTINGS, `${SETTINGS}.agentshell-backup`);
   } catch {
     /* nothing to back up yet */
   }

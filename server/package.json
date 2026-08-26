@@ -1,5 +1,5 @@
 {
-  "name": "@pokelab/server",
+  "name": "@agentshell/server",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.13.8",
-    "@pokelab/shared": "*",
+    "@agentshell/shared": "*",
     "chokidar": "^4.0.3",
     "hono": "^4.6.20",
     "node-pty": "^1.1.0",

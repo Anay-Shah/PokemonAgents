@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ROLE_ACTIVITY } from '@pokelab/shared';
+import { ROLE_ACTIVITY } from '@agentshell/shared';
 import { LabRenderer } from './LabRenderer.js';
 import { setActiveMap } from './labMap.js';
 import { useStore } from '../state/gameStore.js';

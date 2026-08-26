@@ -1,4 +1,4 @@
-# PokéLab
+# AgentShell
 
 A Pokémon FireRed/LeafGreen-themed dashboard for live Claude Code sessions.
 

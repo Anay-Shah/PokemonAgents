@@ -1,4 +1,4 @@
-import { activityForTool, targetForTool } from '@pokelab/shared';
+import { activityForTool, targetForTool } from '@agentshell/shared';
 import type { AgentStateManager } from '../state/agentStateManager.js';
 
 /**
