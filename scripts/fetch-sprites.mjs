@@ -42,8 +42,8 @@ const WALKER_DIRECTIONS = ['down', 'up', 'left', 'right'];
 // Kept in sync with ALL_DEX_NUMBERS in shared/src/species.ts: Ash's team plus
 // every themed activity pool.
 const DEX = [
-  3, 4, 6, 7, 9, 16, 25, 63, 64, 65, 66, 67, 68, 77, 79, 81, 82, 94, 96, 113, 121,
-  122, 126, 131, 133, 137,
+  3, 6, 7, 9, 16, 25, 26, 59, 62, 64, 65, 71, 78, 92, 93, 94, 97, 103,
+  114, 122, 125, 126, 130, 133, 134, 135, 200,
 ];
 
 // Kept in sync with SHEET_FOR_CLASS and CAST_SHEETS in client/src/lab/people.ts.
